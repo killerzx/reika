@@ -151,3 +151,5 @@ output:empty{display:none}
 .core-label{font-size:9px;font-weight:700;paint-order:stroke;stroke:#f4f7f9;stroke-width:2.5px}
 .inlet-handle{fill:#fff;stroke:#087585;stroke-width:2.4;cursor:grab}
 .inlet-handle:hover{fill:#d7f0f1}
+
+.line-hole{fill:#fff;stroke:#3c4a55;stroke-width:2}

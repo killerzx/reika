@@ -76,6 +76,18 @@ const StudioExports = (() => {
         const part=M.catalog.devices[d.part];
         return [d.tag,d.label,part.sku,d.row+1,d.slot+1,d.slot+part.width,part.width];
       })];
+    const lineTable = [['Линия','Тип потребителя','Мощность, Вт','Напряжение, В','Фаз','Ток, А','Длина, м','Кабель','Жил','Сечение, мм²','Аппарат','Сторона'],
+      ...(p.lines||[]).map(line=>{
+        const consumer=M.catalog.consumers.find(item=>item.id===line.consumer);
+        const device=p.devices.find(item=>item.id===line.device);
+        return [line.name, consumer?consumer.name:'', line.power, line.voltage, line.phases, M.lineCurrent(line),
+          line.length, line.cable.mark, line.cable.cores, line.cable.section, device?device.tag:'', line.side||''];
+      })];
+    const summary = M.lineSummary(p);
+    const loadTable = [['Фаза','Мощность, Вт','Линий'],
+      ...summary.byPhase.map(item=>[item.phase||'Не указана', item.power,
+        (p.lines||[]).filter(line=>line.phase===item.phase).length]),
+      ['Всего', summary.installed, summary.count]];
     const terminals = [['Аппарат','Модель','Порт','Клемма по паспорту','Назначение','Сечение, мм²','Момент, Н·м','Статус'],
       ...M.terminalRows(p).map(row=>[...row,row.slice(3).some(Boolean)?'Заполнено проектировщиком':'Не заполнено'])];
     return [
@@ -84,6 +96,8 @@ const StudioExports = (() => {
       {name:'Журнал соединений', widths:[19,24,24,11,21,33,29,30,30,60,30], rows:wires},
       {name:'Монтажные позиции', widths:[20,36,23,12,18,18,19], rows:mounting},
       {name:'Клеммы', widths:[14,32,9,28,40,14,14,34], rows:terminals},
+      {name:'Нагрузка по фазам', widths:[16,20,10], rows:loadTable},
+      {name:'Кабельный журнал', widths:[26,26,14,15,8,11,11,20,8,12,12,10], rows:lineTable},
     ];
   }
 

@@ -165,12 +165,61 @@ const Studio = (() => {
       }
     }
     const diagram = diagramPositions(project.diagram, devices);
+    const lines = linesOf(project.lines, devices);
     const normalized = {version:2,...(supply===undefined?{}:{supply}),title:project.title.trim(),enclosure:project.enclosure,rows,devices,links};
     const inlet = supply === undefined ? undefined : (inletOf(project.inlet, normalized, rows, devices) || defaultInlet(normalized, rows));
-    return {...normalized,...(diagram===undefined?{}:{diagram}),...(inlet===undefined?{}:{inlet})};
+    return {...normalized,...(lines.length?{lines}:{}),...(diagram===undefined?{}:{diagram}),...(inlet===undefined?{}:{inlet})};
   }
 
   // Сводка по фазам: сколько аппаратов и проводников отнесено к каждой фазе.
+  const cableMarksList = Object.freeze(['ВВГнг(А)-LS','ВВГнг(А)-FRLS','ВВГнг(А)-LSLTx','NYM','ПВС']);
+  const lineSides = Object.freeze(['top','bottom','left','right']);
+
+  // Отходящие линии: потребитель, расчётные данные и кабель к нему.
+  function linesOf(raw, devices) {
+    if (raw === undefined || raw === null) return [];
+    if (!Array.isArray(raw) || raw.length > 200) throw Error('Некорректный список отходящих линий.');
+    const ids = new Set(), names = new Set();
+    return raw.map(line => {
+      if (!line || !text(line.id,80) || ids.has(line.id)) throw Error('Проверьте ID отходящей линии.');
+      ids.add(line.id);
+      if (!catalog.consumers.some(item => item.id === line.consumer)) throw Error('Неизвестный тип потребителя.');
+      if (!text(line.name,60) || names.has(line.name.trim())) throw Error('Укажите уникальное название потребителя до 60 символов.');
+      names.add(line.name.trim());
+      if (!Number.isFinite(line.power) || line.power < 1 || line.power > 200000) throw Error('Мощность линии: от 1 до 200 000 Вт.');
+      if (!Number.isFinite(line.voltage) || line.voltage < 100 || line.voltage > 1000) throw Error('Напряжение линии: от 100 до 1000 В.');
+      if (line.phases !== 1 && line.phases !== 3) throw Error('Число фаз линии: одна или три.');
+      if (!Number.isFinite(line.length) || line.length < 0.1 || line.length > 500) throw Error('Длина линии: от 0,1 до 500 м.');
+      const cable = line.cable || {};
+      if (!text(cable.mark,40)) throw Error('Укажите марку кабеля линии.');
+      if (!Number.isInteger(cable.cores) || cable.cores < 2 || cable.cores > 5) throw Error('Число жил линии: от 2 до 5.');
+      if (!Number.isFinite(cable.section) || cable.section < 0.14 || cable.section > 300) throw Error('Сечение линии: от 0,14 до 300 мм².');
+      if (line.side !== undefined && !lineSides.includes(line.side)) throw Error('Сторона вывода кабеля указана неверно.');
+      if (line.device !== undefined && !devices.some(device => device.id === line.device)) throw Error('Аппарат линии не найден.');
+      if (line.phase !== undefined && !allPhases.includes(line.phase)) throw Error('Фаза линии указана неверно.');
+      return {id:line.id, consumer:line.consumer, name:line.name.trim(), power:line.power, voltage:line.voltage,
+        phases:line.phases, length:line.length, cable:{mark:cable.mark.trim(), cores:cable.cores, section:cable.section},
+        ...(line.side===undefined?{}:{side:line.side}), ...(line.device===undefined?{}:{device:line.device}),
+        ...(line.phase===undefined?{}:{phase:line.phase})};
+    });
+  }
+
+  function lineCurrent(line) {
+    const amperes = line.phases === 3
+      ? line.power / (Math.sqrt(3) * line.voltage)
+      : line.power / line.voltage;
+    return Math.round(amperes * 10) / 10;
+  }
+
+  function lineSummary(p) {
+    const lines = p.lines || [];
+    const installed = lines.reduce((sum, line) => sum + line.power, 0);
+    const design = installed;
+    return { count:lines.length, installed, design, current:lines.reduce((sum, line) => sum + lineCurrent(line), 0),
+      byPhase:inletCores(p).map(core => ({ phase:core.label,
+        power:lines.filter(line => line.phase === core.name).reduce((sum, line) => sum + line.power, 0) })) };
+  }
+
   function defaultInlet(project, rows) {
     const supply = project.supply || 230;
     const system = 'TN-C-S';
@@ -457,6 +506,9 @@ const Studio = (() => {
   return {catalog,geometry,wireColors,phases,supplyNames,empty,validate,add,move,editDevice,remove,connect,disconnect,renameLink,editLink,bom,
     diagram,history,record,undo,redo,zoom,snap,railTarget,csvCell,demo,demos,terminals,terminalRows,setTerminal,
     phaseSummary,phaseWarnings,diagramPositions,inletCores,inletTarget,inletChecks,inletSides,earthing,coreColors,cableMarks,
-    setInlet:(p,patch)=>validate({...p,inlet:{...p.inlet,...patch}})};
+    setInlet:(p,patch)=>validate({...p,inlet:{...p.inlet,...patch}}),lineCurrent,lineSummary,lineSides,cableMarksList,
+    addLine:(p,line)=>validate({...p,lines:[...(p.lines||[]),line]}),
+    editLine:(p,id,patch)=>validate({...p,lines:(p.lines||[]).map(item=>item.id===id?{...item,...patch}:item)}),
+    removeLine:(p,id)=>validate({...p,lines:(p.lines||[]).filter(item=>item.id!==id)})};
 })();
 if (typeof module !== 'undefined') module.exports = Studio;

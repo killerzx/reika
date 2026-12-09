@@ -12,10 +12,41 @@ const StudioCatalog = (() => {
     terminal: Object.freeze({name:'Клеммник', prefix:'XT', color:'gray'}),
   });
 
+  // Дополнительные типы без проверенных карточек производителя.
+  // Они доступны для размещения и для оборудования, которое вводит пользователь.
+  const customKinds = Object.freeze({
+    spd: Object.freeze({name:'УЗИП', prefix:'F', color:'amber'}),
+    fuse: Object.freeze({name:'Предохранитель', prefix:'FU', color:'amber'}),
+    afdd: Object.freeze({name:'Защита от дуги', prefix:'QA', color:'amber'}),
+    voltageRelay: Object.freeze({name:'Реле напряжения', prefix:'KV', color:'amber'}),
+    phaseRelay: Object.freeze({name:'Реле контроля фаз', prefix:'KP', color:'amber'}),
+    starter: Object.freeze({name:'Пускатель', prefix:'KM', color:'violet'}),
+    impulseRelay: Object.freeze({name:'Импульсное реле', prefix:'KI', color:'violet'}),
+    timeRelay: Object.freeze({name:'Реле времени', prefix:'KT', color:'violet'}),
+    thermostat: Object.freeze({name:'Терморегулятор', prefix:'ST', color:'violet'}),
+    plc: Object.freeze({name:'ПЛК', prefix:'A', color:'violet'}),
+    smartHome: Object.freeze({name:'Модуль умного дома', prefix:'U', color:'violet'}),
+    button: Object.freeze({name:'Кнопка', prefix:'SB', color:'violet'}),
+    lamp: Object.freeze({name:'Индикатор', prefix:'HL', color:'violet'}),
+    ats: Object.freeze({name:'АВР', prefix:'QF', color:'teal'}),
+    manualTransfer: Object.freeze({name:'Переключатель резерва', prefix:'QS', color:'teal'}),
+    ammeter: Object.freeze({name:'Измеритель', prefix:'PA', color:'teal'}),
+    ct: Object.freeze({name:'Трансформатор тока', prefix:'TA', color:'teal'}),
+    psu: Object.freeze({name:'Блок питания', prefix:'G', color:'teal'}),
+    transformer: Object.freeze({name:'Трансформатор', prefix:'T', color:'teal'}),
+    ups: Object.freeze({name:'ИБП', prefix:'G', color:'teal'}),
+    vfd: Object.freeze({name:'Частотный преобразователь', prefix:'U', color:'teal'}),
+    distributionBlock: Object.freeze({name:'Распределительный блок', prefix:'XD', color:'gray'}),
+    combBus: Object.freeze({name:'Гребенчатая шина', prefix:'X', color:'gray'}),
+    grommet: Object.freeze({name:'Кабельный ввод', prefix:'', color:'gray'}),
+    endStop: Object.freeze({name:'Ограничитель', prefix:'', color:'gray'}),
+  });
+
   // Schematic endpoints express only project links; they are not manufacturer terminal maps.
   function device(kind, width, pinCount, data = {}) {
+    const spec = kinds[kind] || customKinds[kind];
     return Object.freeze({
-      ...kinds[kind], kind, width, brand:'', sku:'', source:'', status:'template',
+      ...spec, kind, width, brand:'', sku:'', source:'', status:'template',
       ...data,
       pins:Object.freeze(Array.from({length:pinCount}, (_, index) => 'P' + (index + 1))),
       pinStatus:'schematic',
@@ -195,6 +226,30 @@ const StudioCatalog = (() => {
     meter:device('meter',4,4),
     busbar:device('busbar',3,6),
     terminal:device('terminal',1,2),
+    spd:device('spd',2,2),
+    fuse:device('fuse',1,2),
+    afdd:device('afdd',2,2),
+    voltageRelay:device('voltageRelay',1,2),
+    phaseRelay:device('phaseRelay',1,2),
+    starter:device('starter',2,6),
+    impulseRelay:device('impulseRelay',1,4),
+    timeRelay:device('timeRelay',1,4),
+    thermostat:device('thermostat',2,4),
+    plc:device('plc',4,8),
+    smartHome:device('smartHome',2,4),
+    button:device('button',1,2),
+    lamp:device('lamp',1,2),
+    ats:device('ats',4,8),
+    manualTransfer:device('manualTransfer',3,6),
+    ammeter:device('ammeter',1,4),
+    ct:device('ct',1,4),
+    psu:device('psu',2,4),
+    transformer:device('transformer',3,6),
+    vfd:device('vfd',4,8),
+    distributionBlock:device('distributionBlock',2,8),
+    combBus:device('combBus',3,6),
+    grommet:device('grommet',1,2),
+    endStop:device('endStop',1,2),
     abbS201C16:verified('breaker',1,2,{
       name:'S201-C16', brand:'ABB', sku:'2CDS251001R0164', widthMm:17.5, rating:'1P · C16',
       source:'https://catalogo-generale.abb.com/interruttori-magnetotermici/interruttori-magnetotermici/S464406',
@@ -324,7 +379,23 @@ const StudioCatalog = (() => {
     ...ekfEnclosures,
   });
 
-  return Object.freeze({devices,enclosures,kinds});
+  // Потребители: типовые проектные данные. Это не характеристики производителя,
+  // а стартовые значения для расчёта. Проектировщик меняет мощность по паспорту прибора.
+  const consumers = Object.freeze([
+    ['lighting','Освещение',800,1],['socket','Розеточная группа',1600,1],
+    ['stove','Электроплита',7000,1],['oven','Духовой шкаф',3500,1],
+    ['cooktop','Варочная панель',7000,1],['washer','Стиральная машина',2200,1],
+    ['dishwasher','Посудомоечная машина',2200,1],['waterHeater','Водонагреватель',2000,1],
+    ['airCon','Кондиционер',2500,1],['fridge','Холодильник',300,1],
+    ['boiler','Электрический котёл',12000,3],['floorHeat','Тёплый пол',1800,1],
+    ['pump','Насос',1100,1],['vent','Вентиляция',500,1],
+    ['motor','Электродвигатель',4000,3],['evCharger','Зарядная станция',7400,3],
+    ['garage','Гараж',3000,1],['bath','Баня',5000,1],
+    ['streetLight','Уличное освещение',1200,1],['subBoard','Дополнительный щит',8000,3],
+    ['custom','Произвольный потребитель',1000,1],
+  ].map(([id,name,power,phases]) => Object.freeze({id,name,power,phases,voltage:phases===3?400:230,demand:1})));
+
+  return Object.freeze({devices,enclosures,kinds,customKinds,consumers});
 })();
 
 if (typeof module !== 'undefined') module.exports = StudioCatalog;

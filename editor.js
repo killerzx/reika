@@ -62,6 +62,16 @@ const RailEditor = (() => {
       <div class="pair"><label>Ввод по X<input name="x" type="number" min="0" max="4000" required></label><label>Ввод по Y<input name="y" type="number" min="0" max="4000" required></label></div>
       <button>Применить ввод</button><button type="button" data-act="inlet-auto">Подключить автоматически</button></form>
       <p class="fine" data-inlet-info></p><div data-inlet-cores></div></details>
+      <details data-lines-panel><summary>Отходящие линии</summary>
+      <form data-line-form><label>Потребитель<select name="consumer"></select></label>
+      <label>Название<input name="name" maxlength="60" required placeholder="Розетки кухни"></label>
+      <div class="pair"><label>Мощность, Вт<input name="power" type="number" min="1" max="200000" required></label><label>Фаз<select name="phases"><option value="1">1</option><option value="3">3</option></select></label></div>
+      <div class="pair"><label>Напряжение, В<input name="voltage" type="number" min="100" max="1000" required></label><label>Длина, м<input name="length" type="number" step="any" min="0.1" max="500" required></label></div>
+      <div class="pair"><label>Марка<select name="mark"></select></label><label>Жил<select name="cores"><option value="3">3</option><option value="4">4</option><option value="5">5</option><option value="2">2</option></select></label></div>
+      <div class="pair"><label>Сечение, мм²<input name="section" type="number" step="any" min="0.14" max="300" required></label><label>Вывод<select name="side"><option value="bottom">Снизу</option><option value="top">Сверху</option><option value="left">Слева</option><option value="right">Справа</option></select></label></div>
+      <label>Аппарат линии<select name="device"><option value="">Не указан</option></select></label>
+      <button>Добавить линию</button></form>
+      <div data-lines-list></div><p class="fine" data-lines-summary></p></details>
       <details data-passport hidden><summary>Паспортная карта клемм</summary>
       <p class="fine">Поля заполняются по документу производителя. Пустые поля остаются условными.</p>
       <div class="table-wrap passport" data-passport-body></div></details>
@@ -179,6 +189,63 @@ const RailEditor = (() => {
         row.append(badge,select,html('span','мм² '+String(core.section).replace('.',','),'fine'));
         return row;
       }));
+    }
+
+    function renderLines(){
+      const p=project(), form=q('line-form'), f=form.elements;
+      if(!form.dataset.ready){
+        form.dataset.ready='1';
+        f.consumer.replaceChildren(...M.catalog.consumers.map(item=>new Option(item.name,item.id)));
+        f.mark.replaceChildren(...M.cableMarksList.map(mark=>new Option(mark,mark)));
+        f.consumer.onchange=()=>{
+          const item=M.catalog.consumers.find(entry=>entry.id===f.consumer.value);
+          if(!item)return;
+          f.name.value=f.name.value||item.name;
+          f.power.value=item.power;f.phases.value=String(item.phases);
+          f.voltage.value=String(item.phases===3?400:230);
+          f.cores.value=String(item.phases===3?5:3);
+          // namedItem обязателен: у формы есть одноимённое свойство «length».
+          const lengthField=f.namedItem('length');
+          if(!lengthField.value)lengthField.value='10';
+          f.section.value=f.section.value||'2.5';
+        };
+      }
+      f.device.replaceChildren(new Option('Не указан',''),...p.devices.map(device=>new Option(device.tag+' · '+device.label,device.id)));
+      const lines=p.lines||[], summary=M.lineSummary(p);
+      q('lines-summary').textContent=lines.length
+        ? 'Линий: '+summary.count+' · установленная мощность '+Math.round(summary.installed)+' Вт · сумма токов '+Math.round(summary.current)+' А · по фазам '+summary.byPhase.map(item=>item.phase+': '+Math.round(item.power)+' Вт').join(', ')
+        : 'Линии не заданы.';
+      q('lines-list').replaceChildren(...lines.map(line=>{
+        const row=html('div','','link-row');
+        const text=html('span',line.name+' · '+Math.round(line.power)+' Вт · '+M.lineCurrent(line)+' А · '+line.cable.mark+' '+
+          line.cable.cores+'×'+String(line.cable.section).replace('.',',')+' · '+line.length+' м');
+        const section=html('input');
+        section.type='number';section.step='any';section.min='0.14';section.max='300';section.value=line.cable.section;
+        section.setAttribute('aria-label','Сечение линии '+line.name);
+        section.onchange=()=>{if(!section.reportValidity())return;
+          commit(pr=>M.editLine(pr,line.id,{cable:{...line.cable,section:section.valueAsNumber}}),'Сечение линии изменено.');};
+        const del=html('button','Удалить');
+        del.onclick=()=>commit(pr=>M.removeLine(pr,line.id),'Линия удалена.');
+        row.append(text,section,del);
+        return row;
+      }));
+    }
+
+    function drawLines(stage){
+      const p=project(), lines=p.lines||[];
+      if(!lines.length) return;
+      const board=StudioInlet.boardOf(p);
+      lines.forEach((line,index)=>{
+        const side=line.side||'bottom', t=(index+1)/(lines.length+1);
+        const point=side==='bottom'?{x:board.x+board.width*t,y:board.y+board.height,dx:0,dy:1}
+          :side==='top'?{x:board.x+board.width*t,y:board.y,dx:0,dy:-1}
+          :side==='left'?{x:board.x,y:board.y+board.height*t,dx:-1,dy:0}
+          :{x:board.x+board.width,y:board.y+board.height*t,dx:1,dy:0};
+        stage.append(svg('line',{x1:point.x,y1:point.y,x2:point.x+point.dx*46,y2:point.y+point.dy*46,class:'cable-jacket'}));
+        stage.append(svg('circle',{cx:point.x,cy:point.y,r:4,class:'line-hole'}));
+        stage.append(svg('text',{x:point.x+point.dx*50+(point.dx?0:4),y:point.y+point.dy*50+(point.dy>0?12:-4),class:'cable-label','text-anchor':point.dx<0?'end':'start'},
+          line.name+' · '+line.cable.mark+' '+line.cable.cores+'×'+String(line.cable.section).replace('.',',')+' мм²'));
+      });
     }
 
     function drawInlet(stage){
@@ -384,7 +451,7 @@ const RailEditor = (() => {
           stage.append(hit,path,svg('text',{x:label.x+4,y:label.y-4,class:'wire-label','pointer-events':'none'},wire.tag));
         }
       }
-      if(mode!=='diagram') drawInlet(stage);
+      if(mode!=='diagram'){drawInlet(stage);drawLines(stage);}
       for (const [index,d] of project().devices.entries()) {
         const {x,y}=xy(d), part=M.catalog.devices[d.part], w=part.width*g.pitch;
         const item=svg('g',{'data-id':d.id,tabindex:'0',role:'button','aria-label':d.tag+' '+d.label,
@@ -440,6 +507,7 @@ const RailEditor = (() => {
       }
       renderPassport(d);
       renderInlet();
+      renderLines();
       const ports = p.devices.flatMap(d=>M.catalog.devices[d.part].pins.map(pin=>[JSON.stringify({device:d.id,pin}),d.tag+' · '+pin]));
       for(const field of ['a','b']) {
         const select = q('link').elements[field];
@@ -601,6 +669,17 @@ const RailEditor = (() => {
       if(!rows.length)q('catalog-rows').append(html('tr'));
     }
     action('catalog').onclick=()=>{prepareCatalog();renderCatalog();q('catalog').showModal();};
+    q('line-form').onsubmit=e=>{
+      e.preventDefault();
+      const f=e.currentTarget.elements;
+      try {
+        commit(pr=>M.addLine(pr,{id:newId(),consumer:f.consumer.value,name:f.name.value,power:f.power.valueAsNumber,
+          voltage:f.voltage.valueAsNumber,phases:Number(f.phases.value),length:f.namedItem('length').valueAsNumber,
+          cable:{mark:f.mark.value,cores:Number(f.cores.value),section:f.section.valueAsNumber},side:f.side.value,
+          ...(f.device.value?{device:f.device.value}:{})}),'Линия добавлена.');
+        f.name.value='';
+      } catch(error) { status(error.message); }
+    };
     q('inlet-form').elements.system.onchange=e=>{
       const p=project(), required=M.earthing[e.target.value].cores[p.supply||230];
       q('inlet-form').elements.cores.value=String(required.length);
