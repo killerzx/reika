@@ -1,0 +1,330 @@
+'use strict';
+
+const StudioCatalog = (() => {
+  const kinds = Object.freeze({
+    breaker: Object.freeze({name:'Автомат', prefix:'QF', color:'blue'}),
+    rcd: Object.freeze({name:'УЗО', prefix:'QD', color:'teal'}),
+    rcbo: Object.freeze({name:'Дифавтомат', prefix:'QFD', color:'teal'}),
+    contactor: Object.freeze({name:'Контактор', prefix:'KM', color:'violet'}),
+    relay: Object.freeze({name:'Реле', prefix:'KA', color:'amber'}),
+    meter: Object.freeze({name:'Счётчик', prefix:'PI', color:'violet'}),
+    busbar: Object.freeze({name:'Шина', prefix:'X', color:'gray'}),
+    terminal: Object.freeze({name:'Клеммник', prefix:'XT', color:'gray'}),
+  });
+
+  // Schematic endpoints express only project links; they are not manufacturer terminal maps.
+  function device(kind, width, pinCount, data = {}) {
+    return Object.freeze({
+      ...kinds[kind], kind, width, brand:'', sku:'', source:'', status:'template',
+      ...data,
+      pins:Object.freeze(Array.from({length:pinCount}, (_, index) => 'P' + (index + 1))),
+      pinStatus:'schematic',
+    });
+  }
+
+  function verified(kind, width, pins, data) {
+    return device(kind, width, pins, {status:'documented', checked:'2026-12-08', ...data});
+  }
+
+  function breakerRows(prefix, brand, family, source, rows, pitch, omitted = '') {
+    return Object.fromEntries(rows.filter(([, , , , sku]) => sku !== omitted).map(
+      ([poles, width, curve, current, sku, page]) => {
+        const rating = poles + ' · ' + curve + current;
+        const reference = typeof family === 'function' ? family(poles) : family;
+        const name = reference + ' ' + rating;
+        return [prefix + sku, verified('breaker',width,width * 2,{
+          name, brand, sku, rating, widthMm:Number((width * pitch).toFixed(1)), source:source + '#page=' + page,
+        })];
+      }));
+  }
+
+  const abbBreakerRows = [1,2,3,4].flatMap(width => ['B','C'].flatMap(curve =>
+    [6,10,16,20,25,32,40,50,63,80,100].map(current => [
+      width + 'P',width,curve,current,
+      '2CDS25' + width + '001R0' + (current === 100 ? '82' : String(current).padStart(2,'0')) + (curve === 'B' ? '5' : '4'),7,
+    ])));
+  const schneiderBreakerRows = [1,2,3,4].flatMap(width => ['B','C'].flatMap(curve =>
+    [1,2,4,6,10,16,20,25,32,40,50,63].map(current => [
+      width + 'P',width,curve,current,
+      'A9F7' + (curve === 'B' ? '3' : '4') + width + String(current).padStart(2,'0'),width <= 2 ? 9 : 10,
+    ])));
+  // C, B, D follow the manufacturer's column order. Explicit references preserve numbering exceptions.
+  const dekraftBreakerRows = [
+      ['1P',1,7,[
+        [1,11049,11001,11097],
+        [2,11050,11002,11098],
+        [3,11051,11003,11099],
+        [4,11149,11145,11153],
+        [5,11150,11146,11154],
+        [6,11052,11004,11100],
+        [8,11151,11147,11155],
+        [10,11053,11005,11101],
+        [13,11152,11148,11156],
+        [16,11054,11006,11102],
+        [20,11055,11007,11103],
+        [25,11056,11008,11104],
+        [32,11057,11009,11105],
+        [40,11058,11010,11106],
+        [50,11059,11011,11107],
+        [63,11060,11012,11108],
+      ]],
+      ['1P+N',2,7,[
+        [10,11180,11164,11196],
+        [13,11181,11165,11197],
+        [16,11182,11166,11198],
+        [20,11183,11167,11199],
+        [25,11184,11168,11200],
+        [32,11185,11169,11201],
+        [40,11186,11170,11202],
+        [50,11187,11171,11203],
+        [63,11188,11172,11204],
+      ]],
+      ['2P',2,7,[
+        [1,11061,11013,11109],
+        [2,11062,11014,11110],
+        [3,11063,11015,11111],
+        [4,11209,11205,11213],
+        [5,11210,11206,11214],
+        [6,11064,11016,11112],
+        [8,11211,11207,11215],
+        [10,11065,11017,11113],
+        [13,11212,11208,11216],
+        [16,11066,11018,11114],
+        [20,11067,11019,11115],
+        [25,11068,11020,11116],
+        [32,11069,11021,11117],
+        [40,11070,11022,11118],
+        [50,11071,11023,11119],
+        [63,11072,11024,11120],
+      ]],
+      ['3P',3,8,[
+        [1,11073,11025,11121],
+        [2,11074,11026,11122],
+        [3,11075,11027,11123],
+        [4,11221,11217,11225],
+        [5,11222,11218,11226],
+        [6,11076,11028,11124],
+        [8,11223,11219,11227],
+        [10,11077,11029,11125],
+        [13,11224,11220,11228],
+        [16,11078,11030,11126],
+        [20,11079,11031,11127],
+        [25,11080,11032,11128],
+        [32,11081,11033,11129],
+        [40,11082,11034,11130],
+        [50,11083,11035,11131],
+        [63,11084,11036,11132],
+      ]],
+      ['3P+N',4,8,[
+        [10,11252,11236,11268],
+        [13,11253,11237,11269],
+        [16,11254,11238,11270],
+        [20,11255,11239,11271],
+        [25,11256,11240,11272],
+        [32,11257,11241,11273],
+        [40,11258,11242,11274],
+        [50,11259,11243,11275],
+        [63,11260,11244,11276],
+      ]],
+      ['4P',4,8,[
+        [1,11085,11037,11133],
+        [2,11086,11038,11134],
+        [3,11087,11039,11135],
+        [4,11281,11277,11285],
+        [5,11282,11278,11286],
+        [6,11088,11040,11136],
+        [8,11283,11279,11287],
+        [10,11089,11041,11137],
+        [13,11284,11280,11288],
+        [16,11090,11042,11138],
+        [20,11091,11043,11139],
+        [25,11092,11044,11140],
+        [32,11093,11045,11141],
+        [40,11094,11046,11142],
+        [50,11095,11047,11143],
+        [63,11096,11048,11144],
+      ]],
+  ].flatMap(([poles,width,page,currents]) => currents.flatMap(([current,c,b,d]) =>
+    [['C',c],['B',b],['D',d]].map(([curve,sku]) => [poles,width,curve,current,sku + 'DEK',page])));
+
+  const iekBreakerRows = [1,2,3].flatMap(width =>
+    [6,10,16,20,25,32,40,50,63].map(current => [
+      width + 'P',width,'C',current,'MVA20-' + width + '-' + String(current).padStart(3,'0') + '-C',48,
+    ]));
+
+  const abbS200 = breakerRows('abb','ABB',poles=>'S20'+poles[0],
+    'https://library.e.abb.com/public/b37405320bb34858ac89721227f1d29e/2016_Elektrooborudovanie.pdf',
+    abbBreakerRows,17.5,'2CDS251001R0164');
+  const schneiderIC60N = breakerRows('se','Schneider Electric','Acti9 iC60N',
+    'https://download.se.com/doc/CATIL2023/Schneider%20Electric%20Catalog%202023.pdf',
+    schneiderBreakerRows,18,'A9F74116');
+  const dekraftVA101 = breakerRows('dek','DEKraft','ВА-101',
+    'https://file.dek.ru/67372cd84f43a.pdf',dekraftBreakerRows,18,'11054DEK');
+  const iekKarat = breakerRows('iek','IEK','KARAT ВА47-29',
+    'https://www.iek.ru/upload/iblock/e58/c0501q64qq1rtjxtifywsg44d26hak9x/Modulnoe-oborudovanie_GK_web-_1_.pdf',
+    iekBreakerRows,17.8);
+
+  const abbDS201 = Object.fromEntries([
+    [6,1064],[8,1084],[10,1104],[13,1134],[16,1164],[20,1204],[25,1254],[32,1324],[40,1404],
+  ].map(([current,suffix]) => {
+    const sku = '2CSR255140R' + suffix;
+    return ['abb' + sku,verified('rcbo',2,4,{
+      name:'DS201 C' + current + ' A30', brand:'ABB', sku, widthMm:35, rating:'1P+N · C' + current + ' · 30 мА · A',
+      source:'https://library.e.abb.com/public/5460c0ad054846feb5b301c8758b5c0a/ABB_Pristroje%20na%20DIN-listu_CompactHome_katEN12.pdf#page=83',
+    })];
+  }));
+
+  const schneiderMeters = Object.fromEntries([
+    [3100,5],[3110,5],[3115,5],[3135,5],[3155,5],[3165,5],[3175,5],
+    [3200,5],[3210,5],[3215,5],[3235,5],[3250,5],[3255,5],[3265,5],[3275,5],
+    [3300,7],[3310,7],[3335,7],[3350,7],[3355,7],[3365,7],[3375,7],
+  ].map(([type,width]) => {
+    const sku = 'A9MEM' + type;
+    return ['se' + sku,verified('meter',width,4,{
+      name:'Acti9 iEM' + type, brand:'Schneider Electric', sku, widthMm:width * 18,
+      source:'https://iportal.se.com/Contents/docs/SQD-METSECT5MD080_CATALOGUE.PDF#page=38',
+    })];
+  }));
+
+  const devices = Object.freeze({
+    breaker:device('breaker',1,2),
+    rcd:device('rcd',2,4),
+    rcbo:device('rcbo',2,4),
+    contactor:device('contactor',2,6),
+    relay:device('relay',2,5),
+    meter:device('meter',4,4),
+    busbar:device('busbar',3,6),
+    terminal:device('terminal',1,2),
+    abbS201C16:verified('breaker',1,2,{
+      name:'S201-C16', brand:'ABB', sku:'2CDS251001R0164', widthMm:17.5, rating:'1P · C16',
+      source:'https://catalogo-generale.abb.com/interruttori-magnetotermici/interruttori-magnetotermici/S464406',
+    }),
+    seA9F74116:verified('breaker',1,2,{
+      name:'Acti9 iC60N', brand:'Schneider Electric', sku:'A9F74116', widthMm:18, rating:'1P · C16',
+      source:'https://eshop.se.com/sg/ic60n-miniature-circuit-breaker-1p-16a-c-curve-a9f74116.html',
+    }),
+    iekUIVA201016C:verified('breaker',1,2,{
+      name:'UNION ВА47-29', brand:'IEK', sku:'UI-VA20-1-016-C', rating:'1P · C16 · 4,5 кА',
+      source:'https://www.iek.ru/products/catalog/modulnoe_oborudovanie/modulnoe_oborudovanie_union/modulnye_avtomaticheskie_vyklyuchateli_union/modulnye_avtomaticheskie_vyklyuchateli_va47_29/modulnye_avtomaticheskie_vyklyuchateli_va47_29_khar_ka_c/avtomaticheskiy_vyklyuchatel_va47_29_1p_c_16a_4_5ka_union_iek',
+    }),
+    ekfM634116C:verified('breaker',1,2,{
+      name:'PROxima ВА 47-63N', brand:'EKF', sku:'M634116C', rating:'1P · C16 · 4,5 кА',
+      source:'https://ekfgroup.com/ru/catalog/products/avtomaticheskij-vyklyuchatel-1p-16a-c-4-5ka-va-47-63n-ekf-proxima',
+    }),
+    dek11054DEK:verified('breaker',1,2,{
+      name:'ВА-101', brand:'DEKraft', sku:'11054DEK', widthMm:18, rating:'1P · C16 · 4,5 кА',
+      source:'https://www.dek.ru/tovar/11054DEK',
+      evidence:'Каталог «Выключатели автоматические серии ВА-101 4.5 кА» в документах карточки.',
+    }),
+    abbF202A:verified('rcd',2,4,{
+      name:'F202 A-40/0,03', brand:'ABB', sku:'2CSF202101R1400', widthMm:35,
+      rating:'2P · 40 А · 30 мА · A',
+      source:'https://library.e.abb.com/public/b37405320bb34858ac89721227f1d29e/2016_Elektrooborudovanie.pdf#page=8',
+    }),
+    seA9D34616:verified('rcbo',2,4,{
+      name:'Acti9 iDPNa Vigi', brand:'Schneider Electric', sku:'A9D34616', widthMm:36,
+      rating:'1P+N · C16 · 30 мА · AC', lifecycle:'Архивная серия в отдельных регионах',
+      source:'https://eshop.se.com/sa/acti9-idpna-vigi-1pn-16a-c-30ma-ac-rcbo-a9d34616.html',
+    }),
+    abbESB2020N06:verified('contactor',1,6,{
+      name:'ESB20-20N-06', brand:'ABB', sku:'1SBE121111R0620', widthMm:18, rating:'2 НО · 20 А (AC-1)',
+      source:'https://catalogo-generale.abb.com/contattori-modulari/contattori-modulari/ESB20-20N-06',
+    }),
+    seA9MEM3150:verified('meter',5,4,{
+      name:'Acti9 iEM3150', brand:'Schneider Electric', sku:'A9MEM3150', widthMm:90, rating:'63 А · Modbus',
+      source:'https://www.se.com/nl/en/product/A9MEM3150/iem3150-energy-meter-63-a-modbus/',
+    }),
+    wago857304:verified('relay',1,5,{
+      name:'Релейный модуль 857-304', brand:'WAGO', sku:'857-304', widthMm:6, rating:'24 В DC · 1 перекидной контакт',
+      source:'https://www.wago.com/ae/relay-and-optocoupler-modules/relay-module/p/857-304',
+      status:'rounded', evidence:'В эскизе занимает одну целую ячейку, физическая ширина 6 мм.',
+    }),
+    wago20021201:verified('terminal',1,2,{
+      name:'Проходная клемма TOPJOB S', brand:'WAGO', sku:'2002-1201', widthMm:5.2, rating:'2 зажима',
+      source:'https://www.wago.com/gb/rail-mount-terminal-blocks/2-conductor-through-terminal-block/p/2002-1201',
+      status:'rounded', evidence:'В эскизе занимает одну целую ячейку, физическая ширина 5,2 мм.',
+    }),
+    iekYNN10698DK07:verified('busbar',4,8,{
+      name:'Шина N ШНИ-6×9-8-Д-С', brand:'IEK', sku:'YNN10-69-8D-K07', widthMm:66, rating:'8 отверстий',
+      source:'https://www.iek.ru/upload/pictures/katalogi/ru_ru/4-catalog_korpusa.pdf#page=186',
+      status:'rounded', evidence:'66 мм по каталогу 2021 г. В более раннем каталоге указано 68 мм. В эскизе зарезервированы 4 ячейки.',
+    }),
+    ekfM634325C:verified('breaker',3,6,{
+      name:'PROxima ВА 47-63N 3P C25',brand:'EKF',sku:'M634325C',rating:'3P · C25 · 4,5 кА',
+      source:'https://ekfgroup.com/ru/catalog/products/avtomaticheskij-vyklyuchatel-3p-25a-c-4-5ka-va-47-63n-ekf-proxima',
+    }),
+    iekUIDV212063030:verified('rcd',2,4,{
+      name:'UNION ВД1-63 2P 63 А',brand:'IEK',sku:'UI-DV21-2-063-030',rating:'2P · 63 А · 30 мА · A',
+      source:'https://www.iek.ru/products/catalog/modulnoe_oborudovanie/modulnoe_oborudovanie_union/ustroystva_differentsialnoy_zashchity_union/vyklyuchateli_differentsialnye_vd_uzo/vyklyuchateli_differentsialnogo_toka_uzo_vd1_63_tip_a_6ka/vyklyuchatel_differentsialnogo_toka_uzo_vd1_63_2p_63a_30ma_6ka_tip_a_union_iek',
+    }),
+    hagerCDA240D:verified('rcd',2,4,{
+      name:'CDA240D',brand:'Hager',sku:'CDA240D',widthMm:35,rating:'1P+N · 40 А · 30 мА · A',
+      source:'https://hager.com/de/katalog/produkt/cda240d-fi-schalter-1p-n-6ka-40a-30ma-typ-a',
+    }),
+    dek15184DEK:verified('rcbo',6,8,{
+      name:'ДИФ-101 3P+N C16',brand:'DEKraft',sku:'15184DEK',widthMm:99,rating:'3P+N · C16 · 30 мА · AC',
+      source:'https://www.dek.ru/tovar/15184DEK',
+      status:'rounded',evidence:'Производитель указывает 5,5 модуля; эскиз резервирует 6 ячеек.',
+    }),
+    dek15148DEK:verified('rcbo',4,4,{
+      name:'ДИФ-101 2P C16 OV',brand:'DEKraft',sku:'15148DEK',widthMm:63,rating:'2P · C16 · 30 мА · AC',
+      source:'https://www.dek.ru/tovar/15148DEK',
+      status:'rounded',evidence:'Производитель указывает 3,5 модуля; эскиз резервирует 4 ячейки.',
+    }),
+    dek15160DEK:verified('rcbo',3,4,{
+      name:'ДИФ-101 1P+N C32',brand:'DEKraft',sku:'15160DEK',widthMm:45,rating:'1P+N · C32 · 30 мА · AC',
+      source:'https://www.dek.ru/tovar/15160DEK',
+      status:'rounded',evidence:'Производитель указывает 2,5 модуля; эскиз резервирует 3 ячейки.',
+    }),
+    ...abbS200,
+    ...schneiderIC60N,
+    ...dekraftVA101,
+    ...iekKarat,
+    ...abbDS201,
+    ...schneiderMeters,
+  });
+
+  function enclosure(name, brand, sku, rows, source, dimensionsMm) {
+    const physical = dimensionsMm ? {dimensionsMm:Object.freeze(dimensionsMm)} : {};
+    return Object.freeze({name, brand, sku, rows:Object.freeze(rows), source, checked:'2026-12-08', ...physical});
+  }
+
+  const dekraftSheet = [
+    ['ЩРВ-9',30106,[9],280,280],['ЩРВ-12',30101,[12],380,280],['ЩРВ-15',30107,[15],380,280],
+    ['ЩРВ-18',30104,[9,9],280,430],['ЩРВ-24',30102,[12,12],330,430],['ЩРВ-36',30103,[12,12,12],330,550],
+    ['ЩРВ-45',30108,[15,15,15],380,550],['ЩРВ-48',30105,[12,12,12,12],330,710],
+    ['ЩРВ-54',30109,[18,18,18],430,550],
+    ['ЩРН-9',30201,[9],250,250],['ЩРН-12',30202,[12],300,250],['ЩРН-15',30206,[15],350,250],
+    ['ЩРН-18',30207,[9,9],250,400],['ЩРН-18М',30213,[18],400,250],['ЩРН-24',30203,[12,12],300,400],
+    ['ЩРН-30',30214,[15,15],350,400],['ЩРН-36',30204,[12,12,12],300,520],
+    ['ЩРН-45',30210,[15,15,15],350,520],['ЩРН-48',30205,[12,12,12,12],300,680],
+    ['ЩРН-54',30211,[18,18,18],400,520],['ЩРН-60',30208,[15,15,15,15],350,680],
+    ['ЩРН-12-IP54',30250,[12],300,250],['ЩРН-24-IP54',30251,[12,12],300,400],
+  ];
+  const dekraftEnclosures = Object.fromEntries(dekraftSheet.map(([name,code,rows,width,height]) => {
+    const sku = code + 'DEK';
+    const source = 'https://www.dek.ru/all-products/shchitovoe-oborudovanie-i-aksessuary/korpusa-shchitov-raspredelitelnie-navesnie-vstraivaemie-shchrn-shchrv';
+    return ['dek' + sku,enclosure(name,'DEKraft',sku,rows,source,{width,height,depth:120})];
+  }));
+  const ekfEnclosures = Object.fromEntries([2,3,4].map(count => {
+    const code = count + 'x12';
+    return ['ekfUnix' + code,enclosure('Unix ' + count + '×12','EKF','ux-' + code + '-n',Array(count).fill(12),
+      'https://api.ekfgroup.com/storage/lsJYBJZ6Te0HioHxjY6Ow0xm1C43HlY4TiDUSPea.pdf#page=5')];
+  }));
+  const enclosures = Object.freeze({
+    seMIP22212:enclosure('Mini Pragma 2×12','Schneider Electric','MIP22212',[12,12],
+      'https://www.se.com/ph/en/product/MIP22212/mini-pragma-recessed-enclosure-2-x-12-modules-plain-door/'),
+    abbMistral41:enclosure('MISTRAL41 2×12','ABB','1SLM004100A1205',[12,12],
+      'https://library.e.abb.com/public/735f81bbf22f47a28413c7a392a2c7d0/A_ELSB_Cat_2022_23_Consumer%20units.pdf#page=40'),
+    iekPrime24:enclosure('PRIME ЩРН-П-24','IEK','MKP82-N-24-41-10',[12,12],
+      'https://www.iek.ru/upload/pictures/katalogi/metallicheskie-obolochki-i-plastikovye-boksy.pdf#page=19'),
+    hagerVU36NC:enclosure('Volta 3×12','Hager','VU36NC',[12,12,12],
+      'https://assets.hager.com/step-content/P/PDS_789307750101DE/Document/std.lang.all/VU36NC_0101_de-DE.pdf#page=1'),
+    ...dekraftEnclosures,
+    ...ekfEnclosures,
+  });
+
+  return Object.freeze({devices,enclosures,kinds});
+})();
+
+if (typeof module !== 'undefined') module.exports = StudioCatalog;

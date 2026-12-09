@@ -1,0 +1,285 @@
+'use strict';
+
+const Studio = (() => {
+  const catalog = typeof module === 'undefined' ? StudioCatalog : require('./catalog.js');
+  const limits = {rows:12, slots:36, links:2000};
+  const wireColors = Object.freeze({blue:'#2879cd',red:'#ca3f52',green:'#218165',gray:'#596875',orange:'#bf6b20',purple:'#815ac2'});
+  const geometry = {left:100, top:125, pitch:24, stride:103, height:62};
+  const own = (obj,key) => typeof key === 'string' && Object.hasOwn(obj,key);
+  const text = (value,limit) => typeof value === 'string' && !!value.trim() && value.length <= limit;
+  const empty = (title='Новый щит') => ({version:2,title, enclosure:null,rows:[12,12,12],devices:[],links:[]});
+
+  function rowsOf(project) {
+    const {rows,enclosure} = project;
+    if (!Array.isArray(rows) || !rows.length || rows.length > limits.rows ||
+        !rows.every(n => Number.isInteger(n) && n > 0 && n <= limits.slots)) throw Error('Укажите 1–12 реек по 1–36 мест.');
+    if (enclosure !== null && (!own(catalog.enclosures,enclosure) ||
+        catalog.enclosures[enclosure].rows.join() !== rows.join())) throw Error('Рейки не соответствуют выбранному корпусу.');
+    return [...rows];
+  }
+
+  function devicesOf(devices,rows) {
+    if (!Array.isArray(devices) || devices.length > limits.rows * limits.slots) throw Error('Некорректный список аппаратов.');
+    const occupied = rows.map(n => Array(n).fill(false));
+    const ids = new Set(), tags = new Set();
+    return devices.map(device => {
+      if (!device) throw Error('Некорректный аппарат.');
+      const {id,part,row,slot,tag,label} = device;
+      if (!text(id,80) || ids.has(id) || !own(catalog.devices,part)) throw Error('Неизвестный аппарат или повторный ID.');
+      if (!text(tag,24) || tags.has(tag.trim()) || !text(label,80)) throw Error('Проверьте название и уникальность маркировки аппарата.');
+      const width = catalog.devices[part].width;
+      if (!Number.isInteger(row) || !Number.isInteger(slot) || row < 0 || slot < 0 ||
+          row >= rows.length || slot + width > rows[row]) throw Error('Аппарат выходит за границы рейки.');
+      for (let i=slot;i<slot+width;i++) {
+        if (occupied[row][i]) throw Error('Аппараты пересекаются.');
+        occupied[row][i] = true;
+      }
+      const terminals = terminalsOf(device, catalog.devices[part]);
+      ids.add(id);
+      tags.add(tag.trim());
+      return {id,part,row,slot,tag:tag.trim(),label:label.trim(),...(terminals===undefined?{}:{terminals})};
+    });
+  }
+
+  // Паспортная карта заполняется проектировщиком по документу производителя.
+  // Пустая карта означает, что данные клемм не подтверждены и остаются условными.
+  function terminalsOf(device, part) {
+    const raw = device.terminals;
+    if (raw === undefined) return undefined;
+    if (!Array.isArray(raw) || raw.length > part.pins.length) throw Error('Некорректная паспортная карта клемм.');
+    const seen = new Set();
+    return raw.map(entry=>{
+      if (!entry || !part.pins.includes(entry.pin) || seen.has(entry.pin)) {
+        throw Error('Порт паспортной карты не соответствует аппарату.');
+      }
+      seen.add(entry.pin);
+      const terminal = {pin:entry.pin};
+      for (const [key,limit] of [['label',24],['purpose',40],['section',12],['torque',12]]) {
+        const value = entry[key];
+        if (value === undefined) continue;
+        if (typeof value !== 'string' || value.length > limit) throw Error('Проверьте поля паспортной карты клемм.');
+        if (value.trim()) terminal[key] = value.trim();
+      }
+      return terminal;
+    });
+  }
+
+  function terminalRows(p) {
+    return p.devices.flatMap(device=>{
+      const part = catalog.devices[device.part];
+      return part.pins.map(pin=>{
+        const terminal = terminals(device,pin);
+        return [device.tag,[part.brand,part.sku].filter(Boolean).join(' ')||part.name,pin,
+          terminal.label||'',terminal.purpose||'',terminal.section||'',terminal.torque||'',
+          Object.keys(terminal).length>1?'Заполнено':'Не заполнено'];
+      });
+    });
+  }
+
+  function terminals(device,pin) {
+    return (device.terminals||[]).find(entry=>entry.pin===pin) || {pin};
+  }
+
+  function setTerminal(p,id,pin,patch) {
+    const device = p.devices.find(d=>d.id===id);
+    if (!device) throw Error('Аппарат не найден.');
+    if (!catalog.devices[device.part].pins.includes(pin)) throw Error('Неизвестный порт аппарата.');
+    const current = (device.terminals||[]).filter(entry=>entry.pin!==pin);
+    const next = {...terminals(device,pin),...patch,pin};
+    const filled = ['label','purpose','section','torque'].some(key=>typeof next[key]==='string'&&next[key].trim());
+    return validate({...p,devices:p.devices.map(d=>d.id===id?{...d,terminals:[...current,...(filled?[next]:[])]}:d)});
+  }
+
+  function linksOf(links,devices) {
+    if (!Array.isArray(links) || links.length > limits.links) throw Error('Некорректный список соединений.');
+    const byId = new Map(devices.map(d => [d.id,d]));
+    const ids = new Set(), tags = new Set(), pairs = new Set();
+    function endpoint(value) {
+      const device = byId.get(value?.device);
+      if (!device || !catalog.devices[device.part].pins.includes(value.pin)) throw Error('Неизвестный порт аппарата.');
+      return {device:device.id,pin:value.pin};
+    }
+    return links.map(link => {
+      if (!text(link?.id,80) || ids.has(link.id) || !text(link.tag,24) || tags.has(link.tag.trim())) {
+        throw Error('Проверьте ID и маркировку соединения.');
+      }
+      const a = endpoint(link.a), b = endpoint(link.b);
+      const keyA = JSON.stringify([a.device,a.pin]), keyB = JSON.stringify([b.device,b.pin]);
+      if (keyA === keyB) throw Error('Выберите два разные порта.');
+      const pair = JSON.stringify([keyA,keyB].sort());
+      if (pairs.has(pair)) throw Error('Соединение уже существует.');
+      pairs.add(pair);
+      ids.add(link.id);
+      tags.add(link.tag.trim());
+      const {color,via,section}=link;
+      if(section!==undefined&&(!Number.isFinite(section)||section<0.14||section>300)) throw Error('Сечение должно быть от 0,14 до 300 мм².');
+      if(color!==undefined&&!own(wireColors,color)) throw Error('Неизвестный цвет провода.');
+      if(via!==undefined&&(!Array.isArray(via)||via.length>16||via.some(pt=>!pt||
+          ![pt.x,pt.y].every(n=>Number.isFinite(n)&&n>=0&&n<=1600)))) throw Error('Некорректные точки трассы.');
+      return {id:link.id,tag:link.tag.trim(),a,b,...(section===undefined?{}:{section}),...(color===undefined?{}:{color}),
+        ...(via===undefined?{}:{via:via.map(({x,y})=>({x,y}))})};
+    });
+  }
+
+  function validate(input) {
+    if (!input || ![1,2].includes(input.version)) throw Error('Формат проекта не поддерживается.');
+    let project = input;
+    if (input.version === 1) {
+      if (!Array.isArray(input.devices)) throw Error('Некорректный список аппаратов.');
+      project = {...input,version:2,enclosure:null,links:[],devices:input.devices.map((d,i) => ({...d,part:d?.kind,tag:'Q'+(i+1)}))};
+    }
+    if (!text(project.title,80)) throw Error('Укажите название проекта до 80 символов.');
+    const rows = rowsOf(project), devices = devicesOf(project.devices,rows);
+    if(project.supply!==undefined&&![220,380].includes(project.supply)) throw Error('Выберите сеть 220 или 380 В.');
+    return {version:2,...(project.supply===undefined?{}:{supply:project.supply}),title:project.title.trim(),enclosure:project.enclosure,rows,devices,links:linksOf(project.links,devices)};
+  }
+
+  function numberTag(prefix, items) {
+    const used = new Set(items.map(item => item.tag));
+    let index = 1;
+    while (used.has(prefix+index)) index++;
+    return prefix+index;
+  }
+
+  function add(p,part,id,target) {
+    if (!own(catalog.devices,part)) throw Error('Неизвестная позиция каталога.');
+    const {width,name} = catalog.devices[part];
+    if (!target) {
+      for (const [row,capacity] of p.rows.entries()) {
+        for (let slot = 0; slot + width <= capacity; slot++) {
+          const used = p.devices.some(d => d.row === row && slot < d.slot+catalog.devices[d.part].width && d.slot < slot+width);
+          if (!used) {
+            target = {row,slot};
+            break;
+          }
+        }
+        if (target) break;
+      }
+    }
+    if (!target) throw Error('Нет свободного места нужной ширины.');
+    return validate({...p,devices:[...p.devices,{...target,id,part,tag:numberTag('Q',p.devices),label:name.slice(0,80)}]});
+  }
+
+  function editDevice(p,id,patch) {
+    if (!p.devices.some(d => d.id === id)) throw Error('Аппарат не найден.');
+    return validate({...p,devices:p.devices.map(d => d.id === id ? {...d,...patch} : d)});
+  }
+
+  const move = (p,id,row,slot) => editDevice(p,id,{row,slot});
+  const remove = (p,id) => ({...p,devices:p.devices.filter(d=>d.id!==id),links:p.links.filter(l=>l.a.device!==id && l.b.device!==id)});
+  const connect = (p,id,a,b,tag=numberTag('W',p.links)) => validate({...p,links:[...p.links,{id,a,b,tag}]});
+  const disconnect = (p,id) => ({...p,links:p.links.filter(l=>l.id!==id)});
+  const editLink = (p,id,patch) => validate({...p,links:p.links.map(l=>l.id===id?{...l,...patch}:l)});
+  const renameLink = (p,id,tag) => editLink(p,id,{tag});
+
+  function bom(p) {
+    return Object.entries(catalog.devices).flatMap(([part,spec]) => {
+      const devices = p.devices.filter(d=>d.part===part);
+      return devices.length ? [{...spec,part,quantity:devices.length,tags:devices.map(d=>d.tag)}] : [];
+    });
+  }
+
+  function diagram(p) {
+    return {nodes:[...p.devices].sort((a,b)=>a.row-b.row||a.slot-b.slot),
+      edges:p.links.map(({id,a,b,tag})=>({id,from:a.device,to:b.device,tag}))};
+  }
+
+  const history = now => ({now,past:[],future:[]});
+  const record = (h,now) => JSON.stringify(h.now) === JSON.stringify(now) ? h :
+    {now,past:[...h.past.slice(-79),h.now],future:[]};
+  const undo = h => h.past.length ? {now:h.past.at(-1),past:h.past.slice(0,-1),future:[h.now,...h.future]} : h;
+  const redo = h => h.future.length ? {now:h.future[0],past:[...h.past,h.now],future:h.future.slice(1)} : h;
+
+  function zoom(v,anchor,k) {
+    const scale = Math.min(3,Math.max(.2,k));
+    return {x:anchor.x-(anchor.x-v.x)*scale/v.k,y:anchor.y-(anchor.y-v.y)*scale/v.k,k:scale};
+  }
+
+  const snap = (x,left,pitch) => Math.round((x-left)/pitch);
+  function railTarget(x,y,rows) {
+    const g = geometry, row = Math.round((y-g.top-g.height/2)/g.stride);
+    const slot = snap(x,g.left,g.pitch);
+    if (row < 0 || row >= rows.length || slot < 0 || slot >= rows[row] ||
+        Math.abs(y-g.top-row*g.stride-g.height/2) > 42) return null;
+    return {row,slot};
+  }
+
+  function csvCell(value) {
+    const raw = String(value ?? '');
+    const safe = /^[\s]*[=+@-]|^[\t\r\n]/.test(raw) ? "'"+raw : raw;
+    return '"'+safe.replaceAll('"','""')+'"';
+  }
+
+  function demo() {
+    let p = {...empty('Щит мастерской'),rows:[18,18,18]};
+    p = add(p,'meter','demo1',{row:0,slot:0});
+    p = add(p,'rcd','demo2',{row:0,slot:6});
+    p = add(p,'breaker','demo3',{row:0,slot:10});
+    p = add(p,'relay','demo4',{row:1,slot:1});
+    p = add(p,'terminal','demo5',{row:1,slot:6});
+    p = setTerminal(p,'demo3','P1',{label:'1/L1',purpose:'Ввод фазы',section:'2,5',torque:'0,8'});
+    p = setTerminal(p,'demo3','P2',{label:'2/T1',section:'2,5',torque:'0,8'});
+    p = setTerminal(p,'demo2',catalog.devices.rcd.pins.at(-1),{label:'N/4',section:'2,5'});
+    return connect(p,'demo-wire',{device:'demo2',pin:catalog.devices.rcd.pins.at(-1)},
+      {device:'demo3',pin:catalog.devices.breaker.pins[0]});
+  }
+
+  // Демонстрационные проекты собираются только из карточек с источником производителя,
+  // чтобы пример не выглядел как непроверенная рекомендация.
+  function verifiedPart(kind,width,test) {
+    const key=Object.keys(catalog.devices).find(candidate=>{
+      const spec=catalog.devices[candidate];
+      return spec.kind===kind && spec.status==='documented' && spec.width===width && test(spec);
+    });
+    if(!key) throw Error('В каталоге нет подтверждённой позиции для примера.');
+    return key;
+  }
+
+  function apartmentDemo() {
+    let p={...empty('Квартирный щит, 8 линий'),rows:[12,12]};
+    const input=verifiedPart('breaker',2,s=>/2P · C32/.test(s.rating||''));
+    const rcd=verifiedPart('rcd',2,s=>/40 А · 30 мА/.test(s.rating||''));
+    const group16=verifiedPart('breaker',1,s=>/1P · C16/.test(s.rating||''));
+    const group10=verifiedPart('breaker',1,s=>/1P · C10/.test(s.rating||''));
+    p=add(p,input,'ap-input',{row:0,slot:0});
+    p=add(p,rcd,'ap-rcd',{row:0,slot:2});
+    p=add(p,group16,'ap-g1',{row:0,slot:4});
+    p=add(p,group16,'ap-g2',{row:0,slot:5});
+    p=add(p,group10,'ap-g3',{row:0,slot:6});
+    p=add(p,group10,'ap-g4',{row:0,slot:7});
+    p=add(p,group16,'ap-g5',{row:1,slot:0});
+    p=add(p,group10,'ap-g6',{row:1,slot:1});
+    p=setTerminal(p,'ap-input','P1',{label:'1/L1',purpose:'Ввод L',section:'6'});
+    p=setTerminal(p,'ap-input','P2',{label:'2/N',purpose:'Ввод N',section:'6'});
+    p=connect(p,'ap-w1',{device:'ap-input',pin:'P2'},{device:'ap-rcd',pin:'P1'},'W1');
+    p=connect(p,'ap-w2',{device:'ap-rcd',pin:'P4'},{device:'ap-g1',pin:'P1'},'W2');
+    return {...p,title:'Квартирный щит, 8 линий'};
+  }
+
+  function officeDemo() {
+    let p={...empty('Офисный щит, три фазы'),rows:[18,18,18]};
+    const input=verifiedPart('breaker',4,s=>/4P · C25/.test(s.rating||''));
+    const group=verifiedPart('breaker',1,s=>/1P · C16/.test(s.rating||''));
+    const meter=verifiedPart('meter',5,()=>true);
+    p=add(p,meter,'of-meter',{row:0,slot:0});
+    p=add(p,input,'of-input',{row:0,slot:5});
+    for(let index=0;index<6;index++) {
+      p=add(p,group,'of-g'+(index+1),{row:1,slot:index*2});
+    }
+    p=connect(p,'of-w1',{device:'of-meter',pin:'P4'},{device:'of-input',pin:'P1'},'W1');
+    p=connect(p,'of-w2',{device:'of-input',pin:'P2'},{device:'of-g1',pin:'P1'},'W2');
+    return {...p,title:'Офисный щит, три фазы'};
+  }
+
+  function demos() {
+    return [
+      {id:'workshop',title:'Щит мастерской',summary:'Три рейки, счётчик, УЗО и автомат группы.',project:demo()},
+      {id:'apartment',title:'Квартирный щит',summary:'Две рейки, вводной автомат, УЗО и линии групп.',project:apartmentDemo()},
+      {id:'office',title:'Офисный щит',summary:'Трёхфазный ввод, счётчик и шесть групп.',project:officeDemo()},
+    ];
+  }
+
+  return {catalog,geometry,wireColors,empty,validate,add,move,editDevice,remove,connect,disconnect,renameLink,editLink,bom,
+    diagram,history,record,undo,redo,zoom,snap,railTarget,csvCell,demo,demos,terminals,terminalRows,setTerminal};
+})();
+if (typeof module !== 'undefined') module.exports = Studio;
