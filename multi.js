@@ -10,9 +10,12 @@ const StudioMulti = (() => {
   const round = (value, digits = 2) => Number(value.toFixed(digits));
 
   // Умолчания для старых файлов: медный кабель, ПВХ, способ B1, 30 °C, группа 0,9.
-  const defaultConditions = Object.freeze({method:'B1', ambient:30, grouped:0.9, insulation:'pvc'});
-  const tableSource = 'IEC 60364-5-52:2009+AMD1:2024, таблица B.52.4';
+  const defaultConditions = Object.freeze({method:'B1', ambient:30, grouped:0.9, insulation:'pvc',
+    inside:45, circuits:1});
+  const tableSource = 'IEC 60364-5-52:2009+AMD1:2024, таблицы B.52.4 и B.52.5';
   const ambientSource = 'IEC 60364-5-52, таблица B.52.14';
+  const groupingSource = 'IEC 60364-5-52, таблица B.52.17';
+  const enclosureSource = 'IEC 61439-1; IEC 60890';
 
   function boards(p) {
     return M.allBoards(p);
@@ -64,12 +67,11 @@ const StudioMulti = (() => {
     return {...defaultConditions, ...(link.conditions || {})};
   }
 
-  // Автоматический подбор сечения по условиям линии. Без таблицы (алюминий, XLPE)
-  // результат не выдаётся: проект тогда помечается как неполный.
+  // Автоматический подбор сечения по условиям линии: медь/алюминий и ПВХ/XLPE.
+  // Если нормативной таблицы нет, результат null, а проект помечается как неполный.
   function autoSection(p, link) {
     const conditions = conditionsOf(link);
     const material = link.cable.material || 'copper';
-    if (conditions.insulation !== 'pvc' || material !== 'copper') return null;
     const {amps} = linkCurrent(p, link);
     if (!(amps > 0)) return null;
     // Сечение должно держать не только нагрузку, но и номинал защиты принимающего щита.
@@ -77,11 +79,51 @@ const StudioMulti = (() => {
     const protection = target ? breakerOf(target) : null;
     const required = Math.max(amps, protection?.rating || 0);
     try {
-      return C.selectSection({current:required, method:conditions.method,
-        ambient:conditions.ambient, grouped:conditions.grouped});
+      const pick = C.selectSection({current:required, method:conditions.method,
+        ambient:conditions.ambient, grouped:conditions.grouped,
+        material, insulation:conditions.insulation});
+      return pick.ok ? pick : null;
     } catch {
       return null;
     }
+  }
+
+  // Внутренняя коммутация щита: температура внутри корпуса, группировка жил и клеммы.
+  function boardWiring(board, options = {}) {
+    const inside = options.inside ?? 45;
+    const checks = [];
+    const rows = [];
+    for (const line of board.lines || []) {
+      const section = Number(line.cable?.section) || null;
+      if (!section) continue;
+      const amps = M.lineCurrent(line);
+      const report = C.internalWiring({current:amps, method:'B2', ambientInside:inside,
+        material:'copper', insulation:'pvc', circuits:options.circuits || 1});
+      rows.push({line, amps, section, required:report.section, derated:report.derated});
+      if (!report.ok) {
+        checks.push({name:'Внутренняя коммутация · ' + line.name, pass:false, level:'nodata',
+          detail:'Нет нормативных данных для ' + amps + ' А при температуре внутри корпуса ' + inside + ' °C.'});
+        continue;
+      }
+      const enough = amps <= report.derated;
+      checks.push({name:'Внутренняя коммутация · ' + line.name, pass:enough && section >= report.section,
+        detail:'I = ' + amps + ' А, нужно ' + report.section + ' мм², принято ' + section +
+          ' мм²; Iz = ' + report.derated + ' А (B.52.4, B2, ' + inside + ' °C, ' + enclosureSource + ')',
+        level:!enough ? 'critical' : section < report.section ? 'warning' : 'ok'});
+      const device = (board.devices || []).find(item => item.id === line.device);
+      const spec = device ? M.catalog.devices[device.part] : null;
+      if (spec && Number.isFinite(Number(spec.maxSection))) {
+        const pass = section <= Number(spec.maxSection);
+        checks.push({name:'Клеммы ' + (device.tag || line.name), pass, level:pass ? 'ok' : 'critical',
+          detail:'Сечение ' + section + ' мм², клемма до ' + spec.maxSection + ' мм² (' +
+            (spec.source || 'паспорт изделия') + ')'});
+      } else {
+        checks.push({name:'Клеммы ' + (device.tag || line.name), pass:true, level:'warning',
+          detail:'Сечение ' + section + ' мм². Паспортное сечение клемм не внесено: ' +
+            'проверьте по документу производителя.'});
+      }
+    }
+    return {rows, checks, inside, complete:checks.every(check => check.level !== 'nodata')};
   }
 
   function breakerOf(board) {
@@ -104,9 +146,10 @@ const StudioMulti = (() => {
     const manual = link.calcMode === 'manual';
     const section = manual ? link.cable.section : (auto?.section ?? link.cable.section);
     const material = link.cable.material || 'copper';
-    const tableAvailable = conditions.insulation === 'pvc' && material === 'copper';
-    const base = tableAvailable ? (C.ampacity[String(section)]?.[conditions.method] ?? null) : null;
-    const ambientFactor = tableAvailable ? C.ambientFactor(conditions.ambient) : null;
+    const table = C.tableOf(material, conditions.insulation);
+    const tableAvailable = !!table;
+    const base = tableAvailable ? C.ampacityOf(material, conditions.insulation, section, conditions.method) : null;
+    const ambientFactor = tableAvailable ? C.ambientFactor(conditions.ambient, conditions.insulation) : null;
     const factor = tableAvailable ? round(ambientFactor * conditions.grouped, 3) : null;
     const derated = Number.isFinite(base) ? round(base * factor, 1) : null;
     const drop = C.voltageDrop({current:Math.max(0.1, load.amps), length:link.cable.length,
@@ -124,13 +167,20 @@ const StudioMulti = (() => {
     add('Расчётный ток нижестоящих щитов', true,
       'S = ' + Math.round(load.power) + ' Вт, Ib = ' + load.amps + ' А', 'info');
     if (tableAvailable) {
+      const source = C.tableSources[material + ':' + conditions.insulation];
       add('Таблица допустимых токов', Number.isFinite(base) && base > 0,
-        tableSource + ': ', Number.isFinite(base) && base > 0 ? 'info' : 'nodata');
-      checks.at(-1).detail = tableSource + ', ' + conditions.method + ': ' +
-        (Number.isFinite(base) ? base + ' А для ' + section + ' мм²' : 'нет значения для ' + section + ' мм²');
+        source + ', ' + conditions.method + ': ' +
+        (Number.isFinite(base) ? base + ' А для ' + section + ' мм²'
+          : 'стандарт не нормирует ' + section + ' мм² для способа ' + conditions.method),
+        Number.isFinite(base) && base > 0 ? 'info' : 'nodata');
       add('Поправочные коэффициенты', true,
         'температура ' + conditions.ambient + ' °C → ' + ambientFactor + ' (' + ambientSource +
-        '), группировка → ' + String(conditions.grouped).replace('.', ',') + ', итог ' + factor, 'info');
+        '), группировка → ' + String(conditions.grouped).replace('.', ',') +
+        (conditions.circuits ? ' (B.52.17: ' + C.groupingFactor(conditions.circuits) + ' для ' + conditions.circuits + ' цепей)' : '') +
+        ', итог ' + factor, 'info');
+      add('Температура внутри щита', true,
+        'принято ' + (conditions.inside ?? 45) + ' °C для внутренней коммутации (' + enclosureSource +
+        '); тепловой расчёт корпуса не выполнен', 'info');
     } else {
       add('Допустимый ток кабеля', false,
         'Нет нормативной таблицы для ' + (material === 'aluminium' ? 'алюминиевой' : 'медной') +
@@ -273,7 +323,8 @@ const StudioMulti = (() => {
 
   return {boards, ownPower, downstreamPower, incoming, outgoing, roots, totalPower,
     linkCurrent, autoSection, conditionsOf, linkReport, phaseBalance, report, breakerOf,
-    chain, consumerDrop, tree, cycles, sources, defaultConditions, tableSource, ambientSource};
+    boardWiring, chain, consumerDrop, tree, cycles, sources, defaultConditions,
+    tableSource, ambientSource, groupingSource, enclosureSource};
 })();
 
 if (typeof module !== 'undefined') module.exports = StudioMulti;

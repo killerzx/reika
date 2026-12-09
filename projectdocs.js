@@ -10,10 +10,11 @@ const StudioDocs = (() => {
   const E = typeof module === 'undefined' ? StudioExports : require('./exports.js');
   const L = typeof module === 'undefined' ? StudioLine : require('./linediagram.js');
   const P = typeof module === 'undefined' ? StudioProjectScheme : require('./projectscheme.js');
+  const G = typeof module === 'undefined' ? StudioUgo : require('./ugo.js');
   const MM = 72 / 25.4;
-  const sizes = Object.freeze({A4:[297,210],A3:[420,297],A2:[594,420]});
+  const sizes = Object.freeze({A4:[297,210],A3:[420,297],A2:[594,420],A1:[841,594],A0:[1189,841]});
   const paper = E.internals.paper;
-  const formats = Object.freeze(['A4','A3','A2']);
+  const formats = Object.freeze(['A4','A3','A2','A1','A0']);
 
   function sheetSize(format) {
     const key = formats.includes(format) ? format : 'A4';
@@ -103,21 +104,9 @@ const StudioDocs = (() => {
     return {x, y, width, height};
   }
 
-  // Простейшее УГО аппарата: контакт, расцепитель, катушка.
+  // УГО берётся из единой библиотеки ugo.js — та же геометрия, что в редакторе.
   function glyph(page, node, x, y, w, h, scale) {
-    const top = y, bottom = y + h, middle = (top + bottom) / 2;
-    page.line(x, top, x, middle - 5 * scale, {color:'0.12 0.2 0.26', width:.9});
-    page.line(x, middle + 5 * scale, x, bottom, {color:'0.12 0.2 0.26', width:.9});
-    page.line(x, middle - 5 * scale, x + 5 * scale, middle + 5 * scale, {color:'0.12 0.2 0.26', width:.9});
-    if (node.kind === 'breaker' || node.kind === 'rcbo') {
-      page.line(x - 3 * scale, middle - 8 * scale, x - 3 * scale, middle + 1 * scale, {color:'0.12 0.2 0.26', width:.7});
-      page.line(x - 3 * scale, middle + 1 * scale, x + 2 * scale, middle - 4 * scale, {color:'0.12 0.2 0.26', width:.7});
-    }
-    if (node.kind === 'rcd' || node.kind === 'rcbo') {
-      page.line(x - 6 * scale, top, x - 6 * scale, bottom, {color:'0.12 0.2 0.26', width:.5});
-      page.line(x + w - 6 * scale, top, x + w - 6 * scale, bottom, {color:'0.12 0.2 0.26', width:.5});
-    }
-    if (node.kind === 'meter') page.label(x + 2 * scale, middle + 2 * scale, Math.max(4, 6 * scale), 'Wh');
+    G.toPdf(page, {...node, x:0, y:0}, {x, y, k:Math.max(.15, scale)});
   }
 
   // Однолинейная схема щита: все аппараты, ввод, проводники и подписи.
@@ -155,7 +144,7 @@ const StudioDocs = (() => {
       }
       page.line(x, y, x + Math.max(1, w), y, {color:'0.12 0.2 0.26', width:.6});
       page.line(x, y + h, x + Math.max(1, w), y + h, {color:'0.12 0.2 0.26', width:.6});
-      glyph(page, node, x + Math.max(3, w / 2), y, Math.max(2, w / 2), h, Math.max(.4, k));
+      glyph(page, node, x, y, Math.max(2, w), h, Math.max(.3, k));
       page.label(x, y - 2, Math.max(4, 9 * k), node.tag, {bold:true});
       page.label(x, y + h + 7, Math.max(3.4, 7 * k), [node.rating, node.phase].filter(Boolean).join(' · '));
       if (node.sku && k > .55) page.label(x + w + 3, y + h + 7, Math.max(3, 6 * k), node.sku, {color:'0.45 0.55 0.6'});
@@ -172,13 +161,45 @@ const StudioDocs = (() => {
     return k;
   }
 
-  // Общая схема электроснабжения: все щиты развёрнуты, все аппараты и кабели.
-  function projectScheme(page, p, area) {
+  // Разбиение общей схемы на листы: не больше трёх щитов и ограниченный габарит.
+  function schemeChunks(p, area) {
     const model = P.layout(p);
-    const k = Math.min(area.width / model.width, area.height / model.height);
-    const ox = area.x + (area.width - model.width * k) / 2, oy = area.y;
+    const items = [...model.items].sort((a, b) => (a.x - b.x) || (a.y - b.y));
+    const bounds = chunk => {
+      const width = Math.max(...chunk.map(entry => entry.x + entry.width)) - Math.min(...chunk.map(entry => entry.x));
+      const height = Math.max(...chunk.map(entry => entry.y + entry.height)) - Math.min(...chunk.map(entry => entry.y));
+      return {width, height};
+    };
+    const limit = area ? Math.min(area.width, area.height) : 0;
+    const fits = chunk => {
+      if (!area) return true;
+      const {width, height} = bounds(chunk);
+      const k = Math.min(area.width / Math.max(1, width), area.height / Math.max(1, height));
+      return k >= .6 || chunk.length === 1;
+    };
+    // Делим группу пополам, пока обозначения остаются читаемыми (k ≥ 0,6) или пока не останется один щит.
+    const split = chunk => chunk.length > 1 && !fits(chunk)
+      ? [...split(chunk.slice(0, Math.ceil(chunk.length / 2))), ...split(chunk.slice(Math.ceil(chunk.length / 2)))]
+      : [chunk];
+    const chunks = split(items);
+    return {model, chunks:chunks.map(chunk => chunk.map(item => item.board.id))};
+  }
+
+  // Лист общей схемы: выбранные щиты, их аппараты, вводы и межщитовые кабели.
+  // Кабель, который уходит на другой лист, помечается ссылкой «см. лист N».
+  function projectScheme(page, p, area, options = {}) {
+    const model = options.model || P.layout(p);
+    const ids = options.boards ? new Set(options.boards) : null;
+    const items = ids ? model.items.filter(item => ids.has(item.board.id)) : model.items;
+    if (!items.length) return 1;
+    const minX = Math.min(...items.map(item => item.x));
+    const minY = Math.min(...items.map(item => item.y));
+    const spanX = Math.max(...items.map(item => item.x + item.width)) - minX;
+    const spanY = Math.max(...items.map(item => item.y + item.height)) - minY;
+    const k = Math.min(area.width / Math.max(1, spanX), area.height / Math.max(1, spanY));
+    const ox = area.x + (area.width - spanX * k) / 2 - minX * k, oy = area.y - minY * k;
     const tx = x => ox + x * k, ty = y => oy + y * k;
-    for (const item of model.items) {
+    for (const item of items) {
       const x = tx(item.x), y = ty(item.y), w = item.width * k, h = item.height * k;
       page.line(x, y, x + w, y, {color:'0.16 0.27 0.34', width:.8});
       page.line(x, y + h, x + w, y + h, {color:'0.16 0.27 0.34', width:.8});
@@ -188,8 +209,7 @@ const StudioDocs = (() => {
       if (item.collapsed) continue;
       for (const node of item.nodes) {
         const nx = tx(node.x), ny = ty(node.y);
-        page.line(nx, ny, nx, ny + node.height * k, {color:'0.2 0.3 0.36', width:.5});
-        page.line(nx + node.width * k, ny, nx + node.width * k, ny + node.height * k, {color:'0.2 0.3 0.36', width:.5});
+        glyph(page, node, nx, ny, node.width * k, node.height * k, k);
         page.label(nx, ny - 1.5, Math.max(3.2, 6.5 * k), node.tag);
         page.label(nx, ny + node.height * k + 5, Math.max(2.8, 5.4 * k), node.rating || '');
       }
@@ -200,16 +220,62 @@ const StudioDocs = (() => {
         }
       }
     }
+    // Нижняя полоса кабелей для этого листа: не уходит под основную надпись.
+    const localBottom = Math.max(...items.map(item => item.y + item.height));
+    const cut = [];
+    let drawn = 0;
     for (const link of model.links) {
-      for (let index = 1; index < link.points.length; index++) {
-        const a = link.points[index - 1], b = link.points[index];
+      const inside = items.some(item => item.board.id === link.link.from.board) &&
+        items.some(item => item.board.id === link.link.to.board);
+      if (!inside) { cut.push(link); continue; }
+      // Горизонтальный участок кабеля переносится к нижней границе листа.
+      const lane = localBottom + 30 + (drawn % 4) * 16;
+      const points = [link.points[0], link.points[1],
+        {x:link.points[2].x, y:lane}, {x:link.points[3].x, y:lane},
+        link.points[4], link.points[5]].filter(Boolean);
+      for (let index = 1; index < points.length; index++) {
+        const a = points[index - 1], b = points[index];
         page.line(tx(a.x), ty(a.y), tx(b.x), ty(b.y),
           {color:link.level === 'critical' ? '0.64 0.15 0.17' : '0.7 0.35 0.1', width:1.1});
       }
-      page.label(tx(link.labelX), ty(link.labelY), Math.max(3.4, 6.5 * k), link.label,
-        {color:'0.55 0.29 0.07'});
+      page.label(tx((link.points[2].x + link.points[3].x) / 2) + 6, ty(lane) - 5,
+        Math.max(3.4, 6.5 * k), link.label, {color:'0.55 0.29 0.07'});
+      drawn++;
+    }
+    // Межлистовые ссылки: обозначение линии и номер листа продолжения.
+    if (options.sheetOfBoard && cut.length) {
+      cut.slice(0, 6).forEach((link, index) => {
+        const sheet = options.sheetOfBoard(link.link.to.board);
+        page.label(area.x, area.y + area.height - 14 - index * 10, 7,
+          'Линия ' + link.link.tag + ' продолжается на листе ' + sheet, {color:'0.45 0.3 0.1'});
+      });
     }
     return k;
+  }
+
+  // Лист условных графических обозначений с нормативными источниками.
+  function legendPages(p, fonts) {
+    const entries = G.legend();
+    const perPage = 12;
+    const pages = [];
+    for (let start = 0; start < entries.length; start += perPage) {
+      const page = blank('УСЛОВНЫЕ ОБОЗНАЧЕНИЯ И НОРМАТИВНЫЕ ИСТОЧНИКИ', p, fonts);
+      let y = 100;
+      entries.slice(start, start + perPage).forEach((entry, index) => {
+        const column = index % 2;
+        const row = Math.floor(index / 2);
+        const x = 60 + column * 380;
+        const top = y + row * 52;
+        const node = {kind:entry.kind, width:entry.kind === 'inlet' ? 90 : 60, height:58, poles:2,
+          cores:[{label:'L1',color:'#c8d3da'},{label:'N',color:'#c8d3da'}]};
+        G.toPdf(page, node, {x, y:top, k:.5});
+        page.label(x + 50, top + 14, 9, entry.title, {bold:true});
+        page.label(x + 50, top + 28, 7.5, 'Источник: ' + entry.source, {color:'0.4 0.45 0.5'});
+        page.label(x + 50, top + 40, 7.5, 'Обозначение на схеме: ' + entry.kind, {color:'0.4 0.45 0.5'});
+      });
+      pages.push(page);
+    }
+    return pages;
   }
 
   // Физическая компоновка щита: корпус, рейки, аппараты и блок ввода.
@@ -407,10 +473,18 @@ const StudioDocs = (() => {
     const area = box(26, 30, paper.width - 52, 375);
     const pages = [];
     pages.push(titlePage(p, fonts, options));
-    // Общая схема электроснабжения.
-    const schemePage = blank('ОБЩАЯ СХЕМА ЭЛЕКТРОСНАБЖЕНИЯ', p, fonts);
-    projectScheme(schemePage, p, {x:area.x, y:96, width:area.width, height:area.height - 66});
-    pages.push(schemePage);
+    // Общая схема электроснабжения: листы по три щита, с межлистовыми ссылками.
+    const {model:schemeModel, chunks} = schemeChunks(p, {x:area.x, y:96, width:area.width, height:area.height - 72});
+    const boardSheet = new Map();
+    chunks.forEach((ids, index) => ids.forEach(id => boardSheet.set(id, index + 2)));
+    chunks.forEach((ids, index) => {
+      const schemePage = blank('ОБЩАЯ СХЕМА ЭЛЕКТРОСНАБЖЕНИЯ · ЛИСТ ' + (index + 1) + ' ИЗ ' + chunks.length, p, fonts);
+      projectScheme(schemePage, p, {x:area.x, y:96, width:area.width, height:area.height - 72},
+        {model:schemeModel, boards:ids, sheetOfBoard:board => boardSheet.get(board) || 1});
+      pages.push(schemePage);
+    });
+    // Условные обозначения и нормативные источники.
+    pages.push(...legendPages(p, fonts));
     // Общая компоновка.
     const layoutPage = blank('ОБЩАЯ КОМПОНОВКА ЩИТОВ', p, fonts);
     const summary = P.layout(p, {collapsed:M.allBoards(p).map(board => board.id)});

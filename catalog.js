@@ -217,7 +217,8 @@ const StudioCatalog = (() => {
     })];
   }));
 
-  const devices = Object.freeze({
+  // Объект не заморожен: пользователь может добавить своё оборудование на сеанс и в браузер.
+  const devices = ({
     breaker:device('breaker',1,2),
     rcd:device('rcd',2,4),
     rcbo:device('rcbo',2,4),
@@ -253,6 +254,19 @@ const StudioCatalog = (() => {
     abbS201C16:verified('breaker',1,2,{
       name:'S201-C16', brand:'ABB', sku:'2CDS251001R0164', widthMm:17.5, rating:'1P · C16',
       source:'https://catalogo-generale.abb.com/interruttori-magnetotermici/interruttori-magnetotermici/S464406',
+    }),
+    // Проверено по карточкам производителей 10.12.2026.
+    legrand407670:verified('breaker',1,2,{
+      name:'DX3 1P C16 6 kA', brand:'Legrand', sku:'407670', widthMm:17.5, rating:'1P · C16',
+      source:'https://www.legrand.com/ecatalogue/en/catalog/products/mcb-dx3-6000a-1-pole-16a-curve-407670',
+    }),
+    hagerMC116A:verified('breaker',1,2,{
+      name:'MC116A 1P 6 kA C16', brand:'Hager', sku:'MC116A', widthMm:17.5, rating:'1P · C16',
+      source:'https://hager.com/intl-en/products/information/mc116a-mcb-1p-6ka-c-16a-1m',
+    }),
+    eaton242206:verified('breaker',1,2,{
+      name:'PLS6/M PLSM-C16-MW', brand:'Eaton', sku:'242206', widthMm:17.5, rating:'1P · C16',
+      source:'https://www.eaton.com/us/en-us/skuPage.242206.pdf',
     }),
     seA9F74116:verified('breaker',1,2,{
       name:'Acti9 iC60N', brand:'Schneider Electric', sku:'A9F74116', widthMm:18, rating:'1P · C16',
@@ -395,7 +409,34 @@ const StudioCatalog = (() => {
     ['custom','Произвольный потребитель',1000,1],
   ].map(([id,name,power,phases]) => Object.freeze({id,name,power,phases,voltage:phases===3?400:230,demand:1})));
 
-  return Object.freeze({devices,enclosures,kinds,customKinds,consumers});
+  // Пользовательское оборудование: та же структура, что у каталожного.
+  // Обязательны тип, название и число модулей; остальное — по паспорту изделия.
+  function registerUser(raw) {
+    if (!raw || typeof raw !== 'object') throw Error('Оборудование: нужен объект.');
+    const kind = String(raw.kind || '');
+    if (!kinds[kind] && !customKinds[kind]) throw Error('Неизвестный тип: ' + kind + '.');
+    const width = Math.max(1, Math.min(12, Math.round(Number(raw.width) || 1)));
+    const name = String(raw.name || '').trim().slice(0, 80);
+    if (!name) throw Error('Укажите название оборудования.');
+    const pins = Math.max(2, Math.min(16, Math.round(Number(raw.pins) || 2)));
+    const rating = String(raw.rating || '').trim().slice(0, 40);
+    const id = 'user-' + (raw.id || (kind + '-' + name.toLowerCase().replace(/[^a-zа-я0-9]+/gi, '-')).slice(0, 40));
+    devices[id] = {
+      ...(kinds[kind] || customKinds[kind]), kind, width, name, rating,
+      brand:String(raw.brand || 'Своё оборудование').slice(0, 40),
+      sku:String(raw.sku || '').slice(0, 40),
+      source:String(raw.source || '').slice(0, 300),
+      widthMm:Number(raw.widthMm) || Number((width * 17.5).toFixed(1)),
+      maxSection:Number.isFinite(Number(raw.maxSection)) ? Number(raw.maxSection) : undefined,
+      image:String(raw.image || '').slice(0, 300),
+      status:raw.status === 'documented' ? 'documented' : 'user',
+      pins:Array.from({length:pins}, (_, index) => 'P' + (index + 1)),
+      pinStatus:'schematic',
+    };
+    return id;
+  }
+
+  return Object.freeze({devices,enclosures,kinds,customKinds,consumers,registerUser});
 })();
 
 if (typeof module !== 'undefined') module.exports = StudioCatalog;

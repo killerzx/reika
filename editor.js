@@ -30,12 +30,12 @@ const RailEditor = (() => {
       <div class="editor-head"><div><p class="eyebrow">${demo?'Интерактивная демонстрация':'Рабочее пространство'}</p><h1 data-title></h1></div>
       <div class="group"><button data-act="undo" aria-label="Отменить">↶</button><button data-act="redo" aria-label="Повторить">↷</button>
       <button data-act="new">Новый проект</button><button data-act="import">Импорт</button><input data-file type="file" accept=".json,application/json" hidden>
-      <details class="export-menu"><summary>Экспорт</summary><div class="group"><button data-act="json">JSON</button><button data-act="pdf">PDF щита</button><button data-act="pdf-full">PDF проекта</button><select data-format aria-label="Формат листа"><option value="A4">A4</option><option value="A3">A3</option><option value="A2">A2</option></select><button data-act="svg">SVG</button><button data-act="dxf">DXF</button><button data-act="xlsx">XLSX</button></div></details><details class="export-menu" data-act="history-menu"><summary>История</summary><div class="menu-body" data-history></div></details>
+      <details class="export-menu"><summary>Экспорт</summary><div class="group"><button data-act="json">JSON</button><button data-act="pdf">PDF щита</button><button data-act="pdf-full">PDF проекта</button><select data-format aria-label="Формат листа"><option value="A4">A4</option><option value="A3">A3</option><option value="A2">A2</option><option value="A1">A1</option><option value="A0">A0</option></select><button data-act="pdf-preview">Просмотр PDF</button><button data-act="svg">SVG</button><button data-act="dxf">DXF</button><button data-act="xlsx">XLSX</button></div></details><details class="export-menu" data-act="history-menu"><summary>История</summary><div class="menu-body" data-history></div></details>
       <details class="export-menu" data-act="share-menu"><summary>Ссылка</summary><div class="menu-body" data-share></div></details><button data-act="print">Печать / PDF</button><button class="primary" data-act="save">Сохранить</button></div></div>
       <p class="editor-status" role="status" data-status></p>
       <div class="editor-grid"><aside class="editor-side"><h2>Добавить аппарат</h2><label>Производитель<select data-brand><option value="">Все производители</option></select></label><input data-filter aria-label="Поиск оборудования" placeholder="Поиск по названию или артикулу"><div data-parts class="parts"></div>      <div class="group list-pages" data-part-pages></div><button data-act="catalog" type="button">Открыть каталог…</button></aside>
       <dialog data-catalog class="catalog-dialog"><form method="dialog"><div class="group between"><h2>Каталог оборудования</h2><button value="close">Закрыть</button></div>
-      <div class="catalog-filters"><label>Производитель<select name="brand"></select></label><label>Тип<select name="kind"></select></label>
+      <div class="catalog-filters"><label>Производитель<select name="brand"></select></label><label>Тип<select name="kind"></select></label><button type="button" data-act="catalog-import">Импорт своего оборудования…</button><input type="file" accept="application/json,.json" data-user-parts hidden aria-label="Файл оборудования">
       <label>Полюса<select name="poles"></select></label><label>Ток, А<select name="current"></select></label>
       <label>Поиск<input name="query" placeholder="Серия, модель, артикул"></label></div>
       <p class="fine" data-catalog-count></p>
@@ -56,7 +56,7 @@ const RailEditor = (() => {
       <span class="fine" data-board-count></span></div><div class="canvas-tools">
       <button data-act="layout" aria-pressed="true">Компоновка</button><button data-act="wiring" aria-pressed="false">Провода</button><button data-act="diagram" aria-pressed="false">Однолинейная</button><button data-act="spec" aria-pressed="false">Спецификация</button>
       <button data-act="out" aria-label="Уменьшить">−</button><output data-scale></output><button data-act="in" aria-label="Увеличить">+</button>
-      <button data-act="fit">Вписать</button><button data-act="animate" hidden>Показать сборку</button></div>
+      <button data-act="fit">Вписать</button><label class="font-size">Шрифт<select data-font aria-label="Размер подписей"><option value="0.8">Мелкий</option><option value="1" selected>Обычный</option><option value="1.25">Крупный</option><option value="1.5">Очень крупный</option></select></label><button data-act="auto-format">Формат авто</button><button data-act="animate" hidden>Показать сборку</button></div>
       <svg class="canvas" data-svg role="group" aria-label="Графический холст"></svg><p class="fine canvas-note" data-hint>Перетащите аппарат на рейку. Пустая область перемещает холст. Масштаб — колесом или кнопками.</p></section>
       <aside class="editor-side inspector"><h2>Свойства</h2><form data-project>
       <label>Сеть<select name="supply"><option value="">Укажите сеть</option><option value="230">Однофазная · 230 В</option><option value="400">Трёхфазная · 400 В</option></select></label><label>Название<input name="title" maxlength="80" required></label><label>Корпус<select name="enclosure"><option value="">Пользовательские рейки</option></select></label>
@@ -167,8 +167,8 @@ const RailEditor = (() => {
     const canvas = q('svg'), g = M.geometry;
     let history = M.history(M.validate(initial)), selected, drag, mode='layout', view={x:0,y:0,k:1};
     let saving = false, saved=history.now, animationTimer, portStart, wireId, addingVia=false, proposed;
-    let inletId, pendingCore, collapsedBoards=new Set(), projectId=options.projectId, autosaveTimer;
-    let lastRoutesProject, cachedRoutes, partPage=0, planned, fontsLoaded;
+    let inletId, pendingCore, collapsedBoards=new Set(), projectId=options.projectId, autosaveTimer, clipDevice;
+    let lastRoutesProject, cachedRoutes, partPage=0, planned, fontsLoaded, autoSheet;
     const routes=()=>{if(lastRoutesProject!==project()){lastRoutesProject=project();cachedRoutes=R.routes(project());}return cachedRoutes;};
     const dirty=()=>!demo&&JSON.stringify(saved)!==JSON.stringify(history.now);
     const project = () => history.now;
@@ -795,7 +795,7 @@ const RailEditor = (() => {
         return;
       }
       if(mode==='diagram'){
-        const size=StudioLine.sheetSize(project());
+        const size=StudioLine.sheetSize(project(), autoSheet?{format:autoSheet}:{});
         const bounds=canvas.getBoundingClientRect();
         const k=Math.max(.15,Math.min(1.6,(bounds.width-16)/size.width,(bounds.height-16)/size.height));
         view={x:(bounds.width-size.width*k)/2,y:(bounds.height-size.height*k)/2,k};
@@ -823,8 +823,8 @@ const RailEditor = (() => {
       if(mode==='scheme'){ drawScheme(); return; }
       const bounds=canvas.getBoundingClientRect();
       if(mode==='diagram'){
-        const model=StudioLine.draw(canvas,project(),{selected});
-        const size=StudioLine.sheetSize(project());
+        const model=StudioLine.draw(canvas,project(),{selected, ...(autoSheet?{sheet:{format:autoSheet, scale:1, orientation:'landscape'}}:{})});
+        const size=StudioLine.sheetSize(project(), autoSheet?{format:autoSheet}:{});
         // Показываем весь лист с рамкой и основной надписью, а не только чертёж.
         canvas.setAttribute('viewBox',print?'0 0 '+size.width+' '+size.height:'0 0 '+Math.max(1,bounds.width)+' '+Math.max(1,bounds.height));
         q('scale').textContent=Math.round(view.k*100)+'%';
@@ -1134,6 +1134,32 @@ const RailEditor = (() => {
       if(!rows.length)q('catalog-rows').append(html('tr'));
     }
     action('catalog').onclick=()=>{prepareCatalog();renderCatalog();q('catalog').showModal();};
+    const USER_KEY='reika-user-parts';
+    function registerUserParts(list){
+      let added=0;
+      for(const raw of list){
+        try { M.catalog.registerUser(raw); added++; } catch(error) { status(error.message); }
+      }
+      return added;
+    }
+    try {
+      const saved=JSON.parse(localStorage.getItem(USER_KEY)||'[]');
+      if(Array.isArray(saved)&&saved.length) registerUserParts(saved);
+    } catch {}
+    action('catalog-import').onclick=()=>q('user-parts').click();
+    q('user-parts').onchange=async e=>{
+      const file=e.target.files[0];e.target.value='';
+      if(!file) return;
+      try {
+        const raw=JSON.parse(await file.text());
+        const list=Array.isArray(raw)?raw:Array.isArray(raw.devices)?raw.devices:[raw];
+        const added=registerUserParts(list);
+        const saved=JSON.parse(localStorage.getItem(USER_KEY)||'[]');
+        localStorage.setItem(USER_KEY,JSON.stringify([...saved,...list]));
+        catalogReady=false;prepareCatalog();renderCatalog();listParts();
+        status('Добавлено своего оборудования: '+added+'.');
+      } catch(error) { status('Не удалось прочитать файл: '+error.message); }
+    };
     q('line-form').onsubmit=e=>{
       e.preventDefault();
       const f=e.currentTarget.elements;
@@ -1369,6 +1395,19 @@ const RailEditor = (() => {
       }catch(error){ status(error.message); }
       finally{ action('pdf-full').disabled=false; }
     };
+    action('pdf-preview').onclick=async()=>{
+      action('pdf-preview').disabled=true;
+      try{
+        const fonts=await loadFonts();
+        const format=q('format').value;
+        const data=StudioDocs.pdf(project(),{format,routes:routes(),...(fonts?{fonts}:{})});
+        const url=URL.createObjectURL(new Blob([data],{type:'application/pdf'}));
+        window.open(url,'reika-pdf-preview');
+        status('Предварительный просмотр PDF открыт в новой вкладке. Файл не скачан.');
+        setTimeout(()=>URL.revokeObjectURL(url),120000);
+      }catch(error){ status(error.message); }
+      finally{ action('pdf-preview').disabled=false; }
+    };
     action('svg').onclick=()=>{
       if(mode==='diagram'){
         const result=StudioLine.toSvg(project());
@@ -1444,6 +1483,19 @@ const RailEditor = (() => {
     function zoomAt(anchor,factor){view=M.zoom(view,anchor,view.k*factor);positionStage();}
     for(const [key,factor] of [['in',1.25],['out',.8]]) action(key).onclick=()=>zoomAt({x:canvas.clientWidth/2,y:canvas.clientHeight/2},factor);
     action('fit').onclick=fit;
+    canvas.style.setProperty('--ld-font','1');
+    q('font').onchange=()=>{
+      // Крупный шрифт применяется к однолинейной схеме: на общей схеме подписи щитов уже мелкие.
+      const value=mode==='diagram'?q('font').value:'1';
+      canvas.style.setProperty('--ld-font',value);draw();
+    };
+    action('auto-format').onclick=()=>{
+      const model=StudioLine.layout(project());
+      autoSheet=StudioSheet.bestFormat(model.width, model.height,
+        project().sheet?.orientation||'landscape', .5);
+      status('Формат листа выбран автоматически: '+autoSheet+'.');
+      if(mode==='diagram'||mode==='scheme'){fit();}else{action('diagram').click();}
+    };
     if(demo){
       action('animate').hidden=false;
       action('animate').onclick=()=>{
@@ -1637,7 +1689,15 @@ const RailEditor = (() => {
     const keys=e=>{
       if(e.key==='Escape'&&(addingVia||portStart)){addingVia=false;portStart=undefined;status('Редактирование трассы завершено.');draw();return;}
       if(!root.isConnected||!(e.ctrlKey||e.metaKey)||e.altKey||e.target.matches('input,textarea,select'))return;
-      if(e.key.toLowerCase()==='z') {e.preventDefault();action(e.shiftKey?'redo':'undo').click();}
+      if(e.key.toLowerCase()==='z') {e.preventDefault();action(e.shiftKey?'redo':'undo').click();return;}
+      if(e.key.toLowerCase()==='c'&&selected){clipDevice=selected;status('Аппарат скопирован. Ctrl+V вставляет копию.');return;}
+      if(e.key.toLowerCase()==='v'&&clipDevice){
+        const id=newId();
+        try {
+          commit(pr=>M.duplicateDevice(pr,clipDevice,()=>id),'Копия аппарата вставлена.');
+          selected=id;render();
+        } catch(error) { status(error.message); }
+      }
     };
     document.addEventListener('keydown',keys);
     if(demo) action('save').hidden=true;

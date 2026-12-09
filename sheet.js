@@ -11,6 +11,7 @@ const StudioSheet = (() => {
     A3: Object.freeze({width:297,height:420}),
     A2: Object.freeze({width:420,height:594}),
     A1: Object.freeze({width:594,height:841}),
+    A0: Object.freeze({width:841,height:1189}),
   });
   const scaleSeries = Object.freeze([1,2,5,10,20,50,100]);
   const titleBlock = Object.freeze({width:185,height:55});
@@ -103,7 +104,18 @@ const StudioSheet = (() => {
     return {sheet:s, block:{x:bx,y:by,width:titleBlock.width,height:titleBlock.height}, info};
   }
 
-  return {formats, scaleSeries, titleBlock, size, contentBox, normalize, frame, titleBlockCells};
+  // Наименьший формат, в котором чертёж помещается без уменьшения мельче заданного.
+  // Если не помещается ни в один, возвращается самый большой формат.
+  function bestFormat(width, height, orientation = 'landscape', minK = .45) {
+    const order = ['A4','A3','A2','A1','A0'];
+    for (const format of order) {
+      const box = contentBox(format, orientation);
+      if (Math.min(box.width / Math.max(1, width), box.height / Math.max(1, height)) >= minK) return format;
+    }
+    return 'A0';
+  }
+
+  return {formats, scaleSeries, titleBlock, size, contentBox, normalize, frame, titleBlockCells, bestFormat};
 })();
 
 if (typeof module !== 'undefined') module.exports = StudioSheet;

@@ -726,6 +726,27 @@ const Studio = (() => {
     return validate({...p,devices:p.devices.map(d => d.id === id ? {...d,...patch} : d)});
   }
 
+  // Копия аппарата: новое обозначение и ближайшее свободное место.
+  // Связи самого аппарата не копируются: их маркировка должна остаться уникальной.
+  function duplicateDevice(p, id, idFactory) {
+    const source = p.devices.find(device => device.id === id);
+    if (!source) throw Error('Аппарат не найден.');
+    const spec = catalog.devices[source.part];
+    let target;
+    for (let row = source.row; row < p.rows.length && !target; row++) {
+      for (let slot = 0; slot + spec.width <= p.rows[row]; slot++) {
+        const used = p.devices.some(device => device.row === row &&
+          slot < device.slot + catalog.devices[device.part].width && device.slot < slot + spec.width);
+        if (!used) { target = {row, slot}; break; }
+      }
+    }
+    if (!target) return add(p, source.part, idFactory(), undefined);
+    let tag = source.tag + '-2', index = 2;
+    while (p.devices.some(device => device.tag === tag)) tag = source.tag + '-' + (++index);
+    const copy = {...source, ...target, id:idFactory(), tag, label:source.label};
+    return validate({...p, devices:[...p.devices, copy]});
+  }
+
   const move = (p,id,row,slot) => editDevice(p,id,{row,slot});
   const remove = (p,id) => ({...p,devices:p.devices.filter(d=>d.id!==id),links:p.links.filter(l=>l.a.device!==id && l.b.device!==id)});
   const connect = (p,id,a,b,tag=numberTag('W',p.links)) => validate({...p,links:[...p.links,{id,a,b,tag}]});
@@ -946,7 +967,7 @@ const Studio = (() => {
 
   return {catalog,geometry,wireColors,phases,supplyNames,empty,validate,add,move,editDevice,remove,connect,disconnect,renameLink,editLink,bom,
     diagram,history,record,undo,redo,zoom,snap,railTarget,csvCell,demo,demos,terminals,terminalRows,setTerminal,
-    phaseSummary,phaseWarnings,diagramPositions,inletCores,inletTarget,inletChecks,inletSides,earthing,coreColors,cableMarks,
+    phaseSummary,phaseWarnings,diagramPositions,inletCores,inletTarget,inletChecks,inletSides,earthing,coreColors,cableMarks,duplicateDevice,
     allBoards,boardOf,switchBoard,editBoard,addBoard,duplicateBoard,removeBoard,moveBoard,
     connectBoards,editBoardLink,disconnectBoards,stripBoard,setBoardPosition,
     tagConflicts,uniqueTags,houseDemo,boardCycles,layingCodes,insulations,linkRoles,linkKinds,

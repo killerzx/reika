@@ -123,55 +123,127 @@ const StudioCalc = (() => {
     return ratingSeries.find(value => value >= amperes) ?? ratingSeries.at(-1);
   }
 
-  // Допустимые токи для меди с изоляцией ПВХ, три нагруженные жилы.
-  // Источник: IEC 60364-5-52:2009+AMD1:2024, таблица B.52.4.
-  const ampacity = Object.freeze({
-    '1.5':{A1:13.5,A2:13,B1:15.5,B2:15,C:17.5,D1:18,D2:19},
-    '2.5':{A1:18,A2:17.5,B1:21,B2:20,C:24,D1:24,D2:24},
-    '4':{A1:24,A2:23,B1:28,B2:27,C:32,D1:30,D2:33},
-    '6':{A1:31,A2:29,B1:36,B2:34,C:41,D1:38,D2:41},
-    '10':{A1:42,A2:39,B1:50,B2:46,C:57,D1:50,D2:54},
-    '16':{A1:56,A2:52,B1:68,B2:62,C:76,D1:64,D2:70},
-    '25':{A1:73,A2:68,B1:89,B2:80,C:96,D1:82,D2:92},
-    '35':{A1:89,A2:83,B1:110,B2:99,C:119,D1:98,D2:110},
-    '50':{A1:108,A2:99,B1:134,B2:118,C:144,D1:116,D2:130},
-    '70':{A1:136,A2:125,B1:171,B2:149,C:184,D1:143,D2:162},
-    '95':{A1:164,A2:150,B1:207,B2:179,C:223,D1:169,D2:193},
-    '120':{A1:188,A2:172,B1:239,B2:206,C:259,D1:192,D2:220},
-    '150':{A1:216,A2:196,B1:262,B2:225,C:299,D1:217,D2:246},
-    '185':{A1:245,A2:223,B1:296,B2:255,C:341,D1:243,D2:278},
-    '240':{A1:286,A2:261,B1:346,B2:297,C:403,D1:280,D2:320},
-    '300':{A1:328,A2:298,B1:394,B2:339,C:464,D1:316,D2:359},
-  });
-  // Порядок рядов задаётся явно: ключи вида «4» и «10» в объекте идут раньше дробных.
-  const sections = Object.freeze([1.5,2.5,4,6,10,16,25,35,50,70,95,120,150,185,240,300]);
-  // Поправка на температуру воздуха для ПВХ, IEC 60364-5-52, таблица B.52.14.
-  const ambientFactors = Object.freeze([[10,1.22],[15,1.17],[20,1.12],[25,1.06],[30,1],[35,.94],[40,.87],[45,.79],[50,.71]]);
+  // Допустимые токи: IEC 60364-5-52:2009+AMD1:2024.
+  // B.52.4 — ПВХ, три нагруженные жилы, медь и алюминий.
+  // B.52.5 — XLPE/EPR, три нагруженные жилы, медь и алюминий.
+  // Базовые условия: 30 °C в воздухе, 20 °C в земле; жила 70 °C (ПВХ) и 90 °C (XLPE).
+  // «—» в стандарте означает, что значение для этого способа не нормировано.
   const methods = Object.freeze(['A1','A2','B1','B2','C','D1','D2']);
+  const rows = {
+    'copper:pvc': [
+      [1.5,13.5,13,15.5,15,17.5,18,19],[2.5,18,17.5,21,20,24,24,24],[4,24,23,28,27,32,30,33],
+      [6,31,29,36,34,41,38,41],[10,42,39,50,46,57,50,54],[16,56,52,68,62,76,64,70],
+      [25,73,68,89,80,96,82,92],[35,89,83,110,99,119,98,110],[50,108,99,134,118,144,116,130],
+      [70,136,125,171,149,184,143,162],[95,164,150,207,179,223,169,193],[120,188,172,239,206,259,192,220],
+      [150,216,196,262,225,299,217,246],[185,245,223,296,255,341,243,278],[240,286,261,346,297,403,280,320],
+      [300,328,298,394,339,464,316,359]],
+    'aluminium:pvc': [
+      [2.5,14,13.5,16.5,15.5,18.5,18.5,null],[4,18.5,17.5,22,21,25,24,null],[6,24,23,28,27,32,30,null],
+      [10,32,31,39,36,44,39,null],[16,43,41,53,48,59,50,53],[25,57,53,70,62,73,64,69],
+      [35,70,65,86,77,90,77,83],[50,84,78,104,92,110,91,99],[70,107,98,133,116,140,112,122],
+      [95,129,118,161,139,170,132,148],[120,149,135,186,160,197,150,169],[150,170,155,204,176,227,169,189],
+      [185,194,176,230,199,259,190,214],[240,227,207,269,232,305,218,250],[300,261,237,306,265,351,247,282]],
+    'copper:xlpe': [
+      [1.5,17,16.5,20,19.5,22,21,23],[2.5,23,22,28,26,30,28,30],[4,31,30,37,35,40,36,39],
+      [6,40,38,48,44,52,44,49],[10,54,51,66,60,71,58,65],[16,73,68,88,80,96,75,84],
+      [25,95,89,117,105,119,96,107],[35,117,109,144,128,147,115,129],[50,141,130,175,154,179,135,153],
+      [70,179,164,222,194,229,167,188],[95,216,197,269,233,278,197,226],[120,249,227,312,268,322,223,257],
+      [150,285,259,342,300,371,251,287],[185,324,295,384,340,424,281,324],[240,380,346,450,398,500,324,375],
+      [300,435,396,514,455,576,365,419]],
+    'aluminium:xlpe': [
+      [2.5,19,18,22,21,24,22,null],[4,25,24,29,28,32,28,null],[6,32,31,38,35,41,35,null],
+      [10,44,41,52,48,57,46,null],[16,58,55,71,64,76,59,64],[25,76,71,93,84,90,75,82],
+      [35,94,87,116,103,112,90,98],[50,113,104,140,124,136,106,117],[70,142,131,179,156,174,130,144],
+      [95,171,157,217,188,211,154,172],[120,197,180,251,216,245,174,197],[150,226,206,267,240,283,197,220],
+      [185,256,233,300,272,323,220,250],[240,300,273,351,318,382,253,290],[300,344,313,402,364,440,286,326]],
+  };
+  const buildTable = list => Object.fromEntries(list.map(([section, ...values]) => [String(section),
+    Object.fromEntries(methods.map((method, index) => [method, values[index] ?? null]))]));
+  const ampacityTables = Object.freeze(Object.fromEntries(Object.entries(rows).map(([key, list]) => [key, buildTable(list)])));
+  const ampacity = ampacityTables['copper:pvc'];
+  const sections = Object.freeze([1.5,2.5,4,6,10,16,25,35,50,70,95,120,150,185,240,300]);
+  const tableSources = Object.freeze({
+    'copper:pvc':'IEC 60364-5-52, таблица B.52.4 (медь, ПВХ)',
+    'aluminium:pvc':'IEC 60364-5-52, таблица B.52.4 (алюминий, ПВХ)',
+    'copper:xlpe':'IEC 60364-5-52, таблица B.52.5 (медь, XLPE/EPR)',
+    'aluminium:xlpe':'IEC 60364-5-52, таблица B.52.5 (алюминий, XLPE/EPR)',
+  });
+  // Поправка на температуру воздуха, IEC 60364-5-52, таблица B.52.14.
+  const ambientFactors = Object.freeze({
+    pvc:Object.freeze([[10,1.22],[15,1.17],[20,1.12],[25,1.06],[30,1],[35,.94],[40,.87],[45,.79],[50,.71],[55,.61],[60,.50]]),
+    xlpe:Object.freeze([[10,1.15],[15,1.12],[20,1.08],[25,1.04],[30,1],[35,.96],[40,.91],[45,.87],[50,.82],[55,.76],[60,.71],[65,.65],[70,.58],[75,.50],[80,.41]]),
+  });
+  // Групповая прокладка в трубе или коробе, IEC 60364-5-52, таблица B.52.17.
+  const groupingTable = Object.freeze([[1,1],[2,.8],[3,.7],[4,.65],[5,.6],[6,.57],[7,.54],[8,.52],[9,.5],[12,.45],[16,.41],[20,.38]]);
 
-  function ambientFactor(temperature) {
-    range(temperature, -5, 50, 'температура воздуха');
-    const row = ambientFactors.filter(([limit]) => limit <= temperature).at(-1) || ambientFactors[0];
+  function tableOf(material = 'copper', insulation = 'pvc') {
+    return ampacityTables[material + ':' + insulation] || null;
+  }
+
+  function ampacityOf(material, insulation, section, method) {
+    const table = tableOf(material, insulation);
+    const value = table?.[String(section)]?.[method];
+    return Number.isFinite(value) ? value : null;
+  }
+
+  function groupingFactor(circuits) {
+    range(circuits, 1, 20, 'число цепей');
+    const row = groupingTable.filter(([limit]) => limit <= circuits).at(-1) || groupingTable[0];
+    return row[1];
+  }
+
+  function ambientFactor(temperature, insulation = 'pvc') {
+    const set = ambientFactors[insulation] || ambientFactors.pvc;
+    const limit = set.at(-1)[0];
+    range(temperature, -5, Math.max(30, limit), 'температура воздуха');
+    const row = set.filter(([value]) => value <= temperature).at(-1) || set[0];
     return row[1];
   }
 
   // Предварительный подбор сечения по длительно допустимому току.
-  // Групповой коэффициент и способ прокладки задаёт пользователь.
-  function selectSection({ current: amperes, method = 'B1', ambient = 30, grouped = 1 }) {
+  // Учитываются материал жилы, изоляция, способ прокладки, температура и группировка.
+  // Если таблица не даёт значения для сочетания условий, возвращается nodata.
+  function selectSection({ current: amperes, method = 'B1', ambient = 30, grouped = 1,
+    material = 'copper', insulation = 'pvc' }) {
     range(amperes, 0.1, 2000, 'ток');
-    if (!methods.includes(method)) throw Error('Способ прокладки: A1, A2, B1, B2, C, D1 или D2.');
+    if (!methods.includes(method)) throw Error('Способ прокладки: ' + methods.join(', ') + '.');
     range(grouped, 0.2, 1, 'групповой коэффициент');
-    const factor = round(ambientFactor(ambient) * grouped, 3);
+    const table = tableOf(material, insulation);
+    const source = tableSources[material + ':' + insulation];
+    if (!table) {
+      return { section:null, ampacity:null, factor:null, derated:null, ok:false, level:'nodata',
+        material, insulation, method, source:null,
+        note:'Нет нормативной таблицы для сочетания «' + material + ' / ' + insulation + '».' };
+    }
+    const factor = round(ambientFactor(ambient, insulation) * grouped, 3);
     for (const section of sections) {
-      const base = ampacity[String(section)][method];
+      const base = ampacityOf(material, insulation, section, method);
+      if (!Number.isFinite(base)) continue;
       const derated = round(base * factor, 1);
       if (derated >= amperes) {
-        return { section, ampacity:base, factor, derated, ok:true,
-          note:'Медь, изоляция ПВХ, три нагруженные жилы. Таблица B.52.4 и поправка B.52.14. Коэффициенты на группу приняты по вводу пользователя.' };
+        return { section, ampacity:base, factor, derated, ok:true, level:'ok',
+          material, insulation, method, source,
+          note:'Жила ' + (material === 'copper' ? 'медь' : 'алюминий') + ', изоляция ' +
+            (insulation === 'pvc' ? 'ПВХ' : 'XLPE') + '. ' + source + ' и поправки B.52.14.' };
       }
     }
-    return { section:null, ampacity:null, factor, derated:null, ok:false,
-      note:'В таблице нет сечения, которое держит такой ток при заданных условиях.' };
+    return { section:null, ampacity:null, factor, derated:null, ok:false, level:'nodata',
+      material, insulation, method, source,
+      note:'В таблице нет сечения, которое держит ' + decimal(amperes) + ' А при заданных условиях.' };
+  }
+
+  // Внутренняя коммутация щита: температура воздуха внутри корпуса выше наружной.
+  // Расчёт по B.52.4/B.52.5 с поправкой B.52.14; полный тепловой расчёт по
+  // IEC 61439-1 и IEC 60890 не заменяется.
+  function internalWiring({ current: amperes, method = 'B2', ambientInside = 45,
+    material = 'copper', insulation = 'pvc', circuits = 1 }) {
+    const grouping = groupingFactor(circuits);
+    const pick = selectSection({current:amperes, method, ambient:ambientInside,
+      grouped:grouping, material, insulation});
+    return {...pick, ambientInside, grouping, circuits,
+      framework:'IEC 61439-1 (распределение температуры внутри оболочки), IEC 60890 (тепловой расчёт)',
+      note:(pick.note || '') + ' Температура внутри корпуса принята ' + ambientInside +
+        ' °C. Тепловой расчёт по IEC 60890 не выполнен: проверьте по паспорту корпуса.'};
   }
 
   // Проверка одной отходящей линии проекта.
@@ -189,8 +261,9 @@ const StudioCalc = (() => {
   }
 
   return {resistivity, current, voltageDrop, breaker, nearestRating, ratingSeries,
-    ampacity, sections, methods, ambientFactor, selectSection, lineCheck,
-    breakerSeriesGost, breakerSource, protectionSource, selectBreaker};
+    ampacity, ampacityTables, ampacityOf, tableOf, tableSources, sections, methods,
+    ambientFactors, ambientFactor, groupingTable, groupingFactor, selectSection,
+    internalWiring, lineCheck, breakerSeriesGost, breakerSource, protectionSource, selectBreaker};
 })();
 
 if (typeof module !== 'undefined') module.exports = StudioCalc;

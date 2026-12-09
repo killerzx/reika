@@ -10,6 +10,7 @@ const StudioLine = (() => {
   const catalog = typeof module === 'undefined' ? StudioCatalog : require('./catalog.js');
   const M = typeof module === 'undefined' ? Studio : require('./model.js');
   const S = typeof module === 'undefined' ? StudioSheet : require('./sheet.js');
+  const G = typeof module === 'undefined' ? StudioUgo : require('./ugo.js');
   const MM = 3.7795275591; // пикселей SVG на миллиметр при 96 dpi
 
   const grid = Object.freeze({
@@ -290,7 +291,16 @@ const StudioLine = (() => {
     return g;
   }
 
+  // УГО берётся из единой библиотеки ugo.js: та же геометрия идёт в PDF.
   function symbolOf(node) {
+    const g = el('g', { 'data-line-node':node.id, class:'ld-node-group' });
+    const base = G.toSvg({...node, x:0, y:0});
+    base.setAttribute('transform', 'translate(' + node.x + ' ' + node.y + ')');
+    g.append(base);
+    return g;
+  }
+
+  function legacySymbolOf(node) {
     const g = el('g', { 'data-line-node':node.id, class:'ld-node-group' });
     const top = node.y, bottom = node.y + node.height;
     if (node.kind === 'inlet') {
@@ -375,12 +385,12 @@ const StudioLine = (() => {
     .ld-bus{fill:#1d3444;stroke:none}.ld-hatch{stroke:#1d3444;stroke-width:1.1}
     .ld-wire{fill:none;stroke:#1d3444;stroke-width:1.25}
     .ld-wire.manual{stroke-dasharray:6 3}
-    .ld-tag{fill:#10293a;font:bold 12px Arial,sans-serif}
-    .ld-spec{fill:#3c5768;font:10px Arial,sans-serif}
-    .ld-phase{fill:#0e6b78;font:bold 10px Arial,sans-serif}
-    .ld-glyph{fill:#1d3444;font:bold 11px Arial,sans-serif}
-    .ld-wire-label{fill:#1f3d4f;font:8px Arial,sans-serif;paint-order:stroke;stroke:#fff;stroke-width:2.4px}
-    .ld-post{fill:#7d95a5;font:9px Arial,sans-serif}
+    .ld-tag{fill:#10293a;font-family:Arial,sans-serif;font-weight:bold;font-size:calc(12px * var(--ld-font,1))}
+    .ld-spec{fill:#3c5768;font-family:Arial,sans-serif;font-size:calc(10px * var(--ld-font,1))}
+    .ld-phase{fill:#0e6b78;font-family:Arial,sans-serif;font-weight:bold;font-size:calc(10px * var(--ld-font,1))}
+    .ld-glyph{fill:#1d3444;font-family:Arial,sans-serif;font-weight:bold;font-size:calc(11px * var(--ld-font,1))}
+    .ld-wire-label{fill:#1f3d4f;font-family:Arial,sans-serif;font-size:calc(8px * var(--ld-font,1));paint-order:stroke;stroke:#fff;stroke-width:2.4px}
+    .ld-post{fill:#7d95a5;font-family:Arial,sans-serif;font-size:calc(9px * var(--ld-font,1))}
     .ld-frame{fill:#fff;stroke:#22384a;stroke-width:.5}
     .ld-frame-thin{fill:none;stroke:#22384a;stroke-width:.28}
     .ld-sheet-text{fill:#22384a;font:2.6px Arial,sans-serif}
@@ -411,7 +421,12 @@ const StudioLine = (() => {
 
   // Параметры листа: формат, ориентация, масштаб.
   function sheetOf(project, options = {}) {
-    const info = S.normalize(project.sheet ? {...project.sheet, ...options.sheet} : options.sheet);
+    const raw = project.sheet ? {...project.sheet, ...options.sheet} : options.sheet;
+    let info = S.normalize(raw);
+    if (options.autoFormat || raw?.format === 'auto') {
+      info = S.normalize({...raw, format:S.bestFormat(layout(project).width, layout(project).height,
+        info.orientation, options.minK || .45)});
+    }
     const content = S.contentBox(info.format, info.orientation);
     const model = options.model || layout(project);
     // Один условный шаг схемы ≈ 0,5 мм на листе при масштабе 1:1.
