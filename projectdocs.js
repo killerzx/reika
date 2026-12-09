@@ -1,0 +1,494 @@
+'use strict';
+
+// Комплект документации проекта: титульный лист, общая схема электроснабжения,
+// общая компоновка, схемы и компоновки каждого щита, схемы соединений, журналы,
+// спецификации, расчёты и результаты проверок. Один многостраничный PDF.
+// Рамка и основная надпись — ГОСТ 2.104 (форма 1), формат листа выбирает пользователь.
+const StudioDocs = (() => {
+  const M = typeof module === 'undefined' ? Studio : require('./model.js');
+  const U = typeof module === 'undefined' ? StudioMulti : require('./multi.js');
+  const E = typeof module === 'undefined' ? StudioExports : require('./exports.js');
+  const L = typeof module === 'undefined' ? StudioLine : require('./linediagram.js');
+  const P = typeof module === 'undefined' ? StudioProjectScheme : require('./projectscheme.js');
+  const MM = 72 / 25.4;
+  const sizes = Object.freeze({A4:[297,210],A3:[420,297],A2:[594,420]});
+  const paper = E.internals.paper;
+  const formats = Object.freeze(['A4','A3','A2']);
+
+  function sheetSize(format) {
+    const key = formats.includes(format) ? format : 'A4';
+    const [width, height] = sizes[key];
+    return {format:key, width:width * MM, height:height * MM};
+  }
+
+  function dateText() {
+    return new Intl.DateTimeFormat('ru', {dateStyle:'short'}).format(new Date());
+  }
+
+  // Основная надпись и рамка в координатах A4; для других форматов масштабируется.
+  function frame(page, info) {
+    const left = 20 * MM, other = 5 * MM;
+    const width = paper.width, height = paper.height;
+    page.line(left, other, width - other, other, {color:'0.13 0.2 0.24', width:1.2});
+    page.line(left, height - other, width - other, height - other, {color:'0.13 0.2 0.24', width:1.2});
+    page.line(left, other, left, height - other, {color:'0.13 0.2 0.24', width:1.2});
+    page.line(width - other, other, width - other, height - other, {color:'0.13 0.2 0.24', width:1.2});
+    // Основная надпись 185 × 55 мм: ГОСТ 2.104, форма 1.
+    const bw = 185 * MM, bh = 55 * MM;
+    const bx = width - other - bw, by = height - other - bh;
+    page.line(bx, by, bx + bw, by, {color:'0.13 0.2 0.24', width:1});
+    page.line(bx, by, bx, by + bh, {color:'0.13 0.2 0.24', width:1});
+    page.line(bx + 65 * MM, by, bx + 65 * MM, by + bh, {color:'0.13 0.2 0.24', width:.8});
+    page.line(bx + 150 * MM, by, bx + 150 * MM, by + bh, {color:'0.13 0.2 0.24', width:.8});
+    const fit = (value, maxWidth, size) => {
+      let text = String(value || '');
+      while (text.length > 1 && page.measure(text, size) > maxWidth) text = text.slice(0, -2) + '…';
+      return text;
+    };
+    const center = (value, x, y, size, bold = false, maxWidth = 80 * MM, color) => {
+      const text = fit(value, maxWidth, size);
+      page.label(x - page.measure(text, size, bold) / 2, y, size, text, {bold, ...(color ? {color} : {})});
+    };
+    const middle = bx + 107.5 * MM;
+    center(info.code || 'РП.01.00.00', middle, by + 7 * MM, 9, true, 80 * MM);
+    center('Обозначение документа', middle, by + 12 * MM, 4.6, false, 80 * MM);
+    center(info.title || 'Комплект документации', middle, by + 24 * MM, 8, true, 82 * MM);
+    center(info.subtitle || '', middle, by + 29 * MM, 5.4, false, 82 * MM);
+    center('Наименование', middle, by + 50 * MM, 4.6, false, 80 * MM);
+    const right = bx + 151 * MM, rightWidth = 32 * MM;
+    center('Масштаб', right + rightWidth / 2, by + 6 * MM, 4.6, false, rightWidth);
+    center('1:' + (info.scale || 100), right + rightWidth / 2, by + 12 * MM, 7, true, rightWidth);
+    center('Лист ' + info.sheet, right + rightWidth / 2, by + 19 * MM, 6, false, rightWidth);
+    center('Листов ' + info.sheets, right + rightWidth / 2, by + 24 * MM, 6, false, rightWidth);
+    center(info.organization || 'Рейка · учебный проект', right + rightWidth / 2, by + 30 * MM, 4.6, false, rightWidth);
+    center('Разраб. ' + (info.author || '—'), bx + 32.5 * MM, by + 36 * MM, 5, false, 62 * MM);
+    center('Пров. ' + (info.checker || '—'), bx + 32.5 * MM, by + 42 * MM, 5, false, 62 * MM);
+    center('Дата ' + (info.date || dateText()), bx + 32.5 * MM, by + 48 * MM, 5, false, 62 * MM);
+    center('Эскиз. Не для монтажа.', bx + 32.5 * MM, by + 52 * MM, 4.2, false, 62 * MM, '0.6 0.25 0.1');
+  }
+
+  function blank(title, project, fonts, withHead = true) {
+    const page = E.internals.pdfPage(title, project.title, fonts);
+    if (!withHead) {
+      page.commands.length = 0;
+    }
+    return page;
+  }
+
+  function titlePage(p, fonts, options) {
+    const page = blank('', p, fonts, false);
+    const cx = paper.width / 2;
+    const center = (value, y, size, opts = {}) => page.label(
+      cx - page.measure(value, size, !!opts.bold) / 2, y, size, value, opts);
+    center('КОМПЛЕКТ ДОКУМЕНТАЦИИ', 120, 22, {bold:true, color:'0.09 0.17 0.22'});
+    center('Электрощитовое оборудование', 145, 12, {color:'0.3 0.42 0.5'});
+    page.line(paper.margin, 162, paper.width - paper.margin, 162, {color:'0.6 0.67 0.7'});
+    center(p.title, 210, 18, {bold:true});
+    center('Щитов в проекте: ' + M.allBoards(p).length +
+      ' · межщитовых связей: ' + (p.boardLinks || []).length, 238, 10);
+    center('Аппаратов: ' + M.allBoards(p).reduce((sum, board) => sum + board.devices.length, 0) +
+      ' · отходящих линий: ' + M.allBoards(p).reduce((sum, board) => sum + (board.lines || []).length, 0), 254, 10);
+    center('Документ: ' + (options.code || 'РП.01.00.00'), 288, 9.5);
+    center('Организация: ' + (options.organization || 'Рейка · учебный проект'), 304, 9.5);
+    center('Дата: ' + (options.date || dateText()), 320, 9.5);
+    center('Формат листов: ' + sheetSize(options.format).format, 336, 9.5);
+    center('Состав: общая схема электроснабжения, общая компоновка,', 368, 8, {color:'0.35 0.45 0.5'});
+    center('схемы и компоновки щитов, схемы соединений, кабельные журналы,', 380, 8, {color:'0.35 0.45 0.5'});
+    center('спецификации, инженерные расчёты и результаты проверок.', 392, 8, {color:'0.35 0.45 0.5'});
+    center('Эскизная документация. Не для монтажа.', 412, 8.5, {color:'0.6 0.25 0.1'});
+    return page;
+  }
+
+  function box(x, y, width, height) {
+    return {x, y, width, height};
+  }
+
+  // Простейшее УГО аппарата: контакт, расцепитель, катушка.
+  function glyph(page, node, x, y, w, h, scale) {
+    const top = y, bottom = y + h, middle = (top + bottom) / 2;
+    page.line(x, top, x, middle - 5 * scale, {color:'0.12 0.2 0.26', width:.9});
+    page.line(x, middle + 5 * scale, x, bottom, {color:'0.12 0.2 0.26', width:.9});
+    page.line(x, middle - 5 * scale, x + 5 * scale, middle + 5 * scale, {color:'0.12 0.2 0.26', width:.9});
+    if (node.kind === 'breaker' || node.kind === 'rcbo') {
+      page.line(x - 3 * scale, middle - 8 * scale, x - 3 * scale, middle + 1 * scale, {color:'0.12 0.2 0.26', width:.7});
+      page.line(x - 3 * scale, middle + 1 * scale, x + 2 * scale, middle - 4 * scale, {color:'0.12 0.2 0.26', width:.7});
+    }
+    if (node.kind === 'rcd' || node.kind === 'rcbo') {
+      page.line(x - 6 * scale, top, x - 6 * scale, bottom, {color:'0.12 0.2 0.26', width:.5});
+      page.line(x + w - 6 * scale, top, x + w - 6 * scale, bottom, {color:'0.12 0.2 0.26', width:.5});
+    }
+    if (node.kind === 'meter') page.label(x + 2 * scale, middle + 2 * scale, Math.max(4, 6 * scale), 'Wh');
+  }
+
+  // Однолинейная схема щита: все аппараты, ввод, проводники и подписи.
+  function boardScheme(page, board, area, options = {}) {
+    const model = L.layout(board);
+    const k = Math.min(area.width / model.width, area.height / model.height);
+    const ox = area.x + (area.width - model.width * k) / 2, oy = area.y;
+    const tx = x => ox + x * k, ty = y => oy + y * k;
+    let wireIndex = 0;
+    for (const wire of model.wires) {
+      for (let index = 1; index < wire.points.length; index++) {
+        const a = wire.points[index - 1], b = wire.points[index];
+        page.line(tx(a.x), ty(a.y), tx(b.x), ty(b.y), {color:'0.12 0.2 0.26', width:.7});
+      }
+      // Подписи проводов разводятся по высоте, чтобы не накладываться.
+      const at = wire.points[2] || wire.points[1];
+      const label = [wire.tag, wire.phase, wire.section ? String(wire.section).replace('.', ',') + ' мм²' : '']
+        .filter(Boolean).join(' · ');
+      if (at) page.label(tx(at.x) + 3, ty(at.y) - 3 + (wireIndex++ % 5) * 6,
+        Math.max(3.4, 7 * k), label, {color:'0.25 0.35 0.4'});
+    }
+    for (const node of model.nodes) {
+      const x = tx(node.x), y = ty(node.y), w = node.width * k, h = node.height * k;
+      if (node.kind === 'inlet') {
+        page.label(x, y - 8, Math.max(4, 8 * k), node.tag, {bold:true});
+        node.cores.forEach((core, index) => {
+          const cx = x + (13 + index * 26) * k;
+          page.line(cx, y, cx, y + h, {color:'0.12 0.2 0.26', width:.7});
+          page.label(cx - 2, y - 2, Math.max(3.4, 6.5 * k), core.label, {color:'0.2 0.4 0.45'});
+        });
+        page.label(x, y + h + 16, Math.max(3.2, 6 * k),
+          node.cable.mark + ' ' + node.cable.cores + '×' + String(node.cable.section).replace('.', ',') + ' мм² · ' + node.system,
+          {color:'0.3 0.4 0.45'});
+        continue;
+      }
+      page.line(x, y, x + Math.max(1, w), y, {color:'0.12 0.2 0.26', width:.6});
+      page.line(x, y + h, x + Math.max(1, w), y + h, {color:'0.12 0.2 0.26', width:.6});
+      glyph(page, node, x + Math.max(3, w / 2), y, Math.max(2, w / 2), h, Math.max(.4, k));
+      page.label(x, y - 2, Math.max(4, 9 * k), node.tag, {bold:true});
+      page.label(x, y + h + 7, Math.max(3.4, 7 * k), [node.rating, node.phase].filter(Boolean).join(' · '));
+      if (node.sku && k > .55) page.label(x + w + 3, y + h + 7, Math.max(3, 6 * k), node.sku, {color:'0.45 0.55 0.6'});
+    }
+    if (options.connections) {
+      for (const link of board.links) {
+        const a = model.nodes.find(node => node.id === link.a.device);
+        const b = model.nodes.find(node => node.id === link.b.device);
+        if (!a || !b) continue;
+        page.line(tx(a.x + a.width / 2), ty(a.y + a.height), tx(b.x + b.width / 2), ty(b.y),
+          {color:'0.5 0.3 0.1', width:.8});
+      }
+    }
+    return k;
+  }
+
+  // Общая схема электроснабжения: все щиты развёрнуты, все аппараты и кабели.
+  function projectScheme(page, p, area) {
+    const model = P.layout(p);
+    const k = Math.min(area.width / model.width, area.height / model.height);
+    const ox = area.x + (area.width - model.width * k) / 2, oy = area.y;
+    const tx = x => ox + x * k, ty = y => oy + y * k;
+    for (const item of model.items) {
+      const x = tx(item.x), y = ty(item.y), w = item.width * k, h = item.height * k;
+      page.line(x, y, x + w, y, {color:'0.16 0.27 0.34', width:.8});
+      page.line(x, y + h, x + w, y + h, {color:'0.16 0.27 0.34', width:.8});
+      page.line(x, y, x, y + h, {color:'0.16 0.27 0.34', width:.8});
+      page.line(x + w, y, x + w, y + h, {color:'0.16 0.27 0.34', width:.8});
+      page.label(x + 2, y + 8, Math.max(4, 8 * k), item.board.designation + ' · ' + item.board.title, {bold:true});
+      if (item.collapsed) continue;
+      for (const node of item.nodes) {
+        const nx = tx(node.x), ny = ty(node.y);
+        page.line(nx, ny, nx, ny + node.height * k, {color:'0.2 0.3 0.36', width:.5});
+        page.line(nx + node.width * k, ny, nx + node.width * k, ny + node.height * k, {color:'0.2 0.3 0.36', width:.5});
+        page.label(nx, ny - 1.5, Math.max(3.2, 6.5 * k), node.tag);
+        page.label(nx, ny + node.height * k + 5, Math.max(2.8, 5.4 * k), node.rating || '');
+      }
+      for (const wire of item.wires) {
+        for (let index = 1; index < wire.points.length; index++) {
+          const a = wire.points[index - 1], b = wire.points[index];
+          page.line(tx(a.x), ty(a.y), tx(b.x), ty(b.y), {color:'0.35 0.45 0.5', width:.4});
+        }
+      }
+    }
+    for (const link of model.links) {
+      for (let index = 1; index < link.points.length; index++) {
+        const a = link.points[index - 1], b = link.points[index];
+        page.line(tx(a.x), ty(a.y), tx(b.x), ty(b.y),
+          {color:link.level === 'critical' ? '0.64 0.15 0.17' : '0.7 0.35 0.1', width:1.1});
+      }
+      page.label(tx(link.labelX), ty(link.labelY), Math.max(3.4, 6.5 * k), link.label,
+        {color:'0.55 0.29 0.07'});
+    }
+    return k;
+  }
+
+  // Физическая компоновка щита: корпус, рейки, аппараты и блок ввода.
+  function boardLayout(page, board, area) {
+    const g = M.geometry;
+    const width = Math.max(...board.rows) * g.pitch + 2 * g.left;
+    const height = g.top + board.rows.length * g.stride + 25;
+    const k = Math.min(area.width / width, area.height / height);
+    const ox = area.x + (area.width - width * k) / 2, oy = area.y;
+    const tx = x => ox + x * k, ty = y => oy + y * k;
+    const boxLines = (x, y, w, h, color = '0.16 0.27 0.34', size = .7) => {
+      page.line(x, y, x + w, y, {color, width:size});
+      page.line(x, y + h, x + w, y + h, {color, width:size});
+      page.line(x, y, x, y + h, {color, width:size});
+      page.line(x + w, y, x + w, y + h, {color, width:size});
+    };
+    boxLines(tx(40), ty(48), (width - 80) * k, (height - 78) * k);
+    board.rows.forEach((slots, row) => {
+      const y = ty(g.top + row * g.stride + 21);
+      page.line(tx(g.left), y, tx(g.left + slots * g.pitch), y, {color:'0.2 0.3 0.36', width:1});
+      page.line(tx(g.left), y + 23 * k, tx(g.left + slots * g.pitch), y + 23 * k, {color:'0.2 0.3 0.36', width:1});
+      page.label(tx(g.left) - 26 * k, y + 14 * k, Math.max(4, 8 * k), 'DIN ' + (row + 1));
+      for (let slot = 0; slot <= slots; slot += 6) {
+        page.line(tx(g.left + slot * g.pitch), y, tx(g.left + slot * g.pitch), y + 23 * k,
+          {color:'0.55 0.62 0.66', width:.3});
+      }
+    });
+    for (const device of board.devices) {
+      const part = M.catalog.devices[device.part];
+      const x = tx(g.left + device.slot * g.pitch), y = ty(g.top + device.row * g.stride);
+      const w = Math.max(4, part.width * g.pitch * k - 1), h = g.height * k;
+      boxLines(x, y, w, h, '0.12 0.2 0.26', .6);
+      page.label(x + 2, y + h * .55, Math.max(3.4, 7 * k), device.tag, {bold:true});
+      if (k > .55) page.label(x + 2, y + h * .9, Math.max(3, 5.5 * k), part.rating || part.name);
+    }
+    for (const inlet of board.inlets || []) {
+      const cores = M.inletCores(board, inlet);
+      const x = tx(inlet.x || 100), y = ty(Math.max(30, inlet.y || 54));
+      const w = Math.max(60, cores.length * 26) * k, h = (g.height + 8) * k;
+      boxLines(x, y, w, h, '0.45 0.3 0.12', .7);
+      cores.forEach((core, index) => {
+        const cx = x + (13 + index * 26) * k;
+        page.line(cx, y, cx, y + h, {color:'0.45 0.3 0.12', width:.5});
+        page.label(cx - 1, y - 2, Math.max(3.2, 6 * k), core.label, {color:'0.4 0.3 0.15'});
+      });
+      page.label(x + w + 8, y + h * 0.6, Math.max(3.2, 6 * k),
+        'Ввод · ' + inlet.cable.mark + ' ' + inlet.cable.cores + '×' +
+        String(inlet.cable.section).replace('.', ',') + ' мм² · ' + inlet.system);
+    }
+  }
+
+  // Общая компоновка щитов: корпуса, рейки и межщитовые кабели.
+  // Таблица с рамкой: не заходит в основную надпись.
+  function tablePages(p, title, cols, rows, foot, fonts, options = {}) {
+    const pages = [];
+    const bottom = options.bottom || 410;
+    const xs = cols.map((_, i) => paper.margin + cols.slice(0, i).reduce((x, col) => x + col[1], 0));
+    let page, y;
+    const start = () => {
+      page = E.internals.pdfPage(title, p.title, fonts);
+      pages.push(page);
+      cols.forEach(([heading], i) => page.label(xs[i], 117, 9, heading, {bold:true}));
+      page.line(paper.margin, 123, paper.width - paper.margin, 123, {color:'0.58 0.65 0.63'});
+      if (foot) page.label(paper.margin, 132, 7.5, foot, {color:'0.4 0.5 0.55'});
+      y = 148;
+    };
+    start();
+    if (!rows.length) page.label(paper.margin, y, 9, 'Нет записей.');
+    for (const row of rows) {
+      const cells = row.map((value, i) => E.internals.wrap(page, value, cols[i][1] - 9));
+      const height = Math.max(...cells.map(cell => cell.length)) * 12 + 8;
+      if (y + height > bottom) start();
+      cells.forEach((cell, i) => cell.forEach((text, j) => page.label(xs[i], y + j * 12, 9, text)));
+      page.line(paper.margin, y + height - 13, paper.width - paper.margin, y + height - 13,
+        {color:'0.83 0.86 0.85', width:.4});
+      y += height;
+    }
+    return pages;
+  }
+
+  function endpoint(board, endpoint) {
+    const device = board.devices.find(item => item.id === endpoint.device);
+    const label = device ? device.tag : '—';
+    const pin = board.devices.flatMap(item => item.terminals || []).find(entry => entry.pin === endpoint.pin)?.label;
+    return label + ' · ' + endpoint.pin + (pin ? ' («' + pin + '»)' : '');
+  }
+
+  function interBoardJournal(p) {
+    const rows = [['Марка','Питающий щит','Куда','Принимающий щит','Куда','Ф','Кабель','Жил','мм²','Материал','м','Условия','Ib, А','In, А','ΔU, %','Проверка']];
+    for (const link of p.boardLinks || []) {
+      const report = U.linkReport(p, link);
+      const from = M.boardOf(p, link.from.board), to = M.boardOf(p, link.to.board);
+      const c = report.conditions;
+      rows.push([link.tag, from?.designation || '', endpoint(from, link.from), to?.designation || '', endpoint(to, link.to),
+        link.phases, link.cable.mark, link.cable.cores, report.section,
+        (link.cable.material || 'copper') === 'copper' ? 'Медь' : 'Алюминий', link.cable.length,
+        c.method + ' · ' + c.ambient + ' °C · ' + String(c.grouped).replace('.', ',') + ' · ' + c.insulation.toUpperCase(),
+        report.load.amps, report.protection?.rating || '—', report.drop.percent,
+        report.level === 'critical' ? 'Не выполнено' : report.level === 'warning' ? 'Внимание'
+          : report.level === 'nodata' ? 'Нет данных' : 'Норма']);
+    }
+    return rows;
+  }
+
+  function internalJournal(p) {
+    const rows = [['Щит','Провод','Откуда','Куда','Фаза','Сечение, мм²','Длина, м','Марка']];
+    for (const board of M.allBoards(p)) {
+      for (const link of board.links || []) {
+        rows.push([board.designation, link.tag, endpoint(board, link.a), endpoint(board, link.b),
+          link.phase || '', link.section ?? '', link.length ?? '', link.mark || '']);
+      }
+      for (const inlet of board.inlets || []) {
+        for (const connection of inlet.connections || []) {
+          rows.push([board.designation, inlet.title + ' · ' + connection.core,
+            inlet.cable.mark + ' ' + inlet.cable.cores + '×' + String(inlet.cable.section).replace('.', ',') + ' мм²',
+            endpoint(board, connection), connection.core, connection.section ?? inlet.cable.section, '', inlet.cable.mark]);
+        }
+      }
+    }
+    return rows;
+  }
+
+  function calculations(p) {
+    const rows = [['Щит','Путь питания','ΣΔU участков, %','Линия','ΔU линии, %','ΣΔU до потребителя, %','Порог, %','Данные']];
+    for (const board of M.allBoards(p)) {
+      const drop = U.consumerDrop(p, board.id);
+      const path = drop.rows.map(row => row.link.tag).join(' → ') || 'ввод';
+      rows.push([board.designation, path, Number(drop.rows.reduce((sum, row) => sum + row.percent, 0).toFixed(2)),
+        drop.line ? drop.line.name : '—', drop.linePercent, drop.percent, drop.limit,
+        drop.complete ? (drop.pass ? 'Проверено' : 'Превышение') : 'Недостаточно данных']);
+    }
+    return rows;
+  }
+
+  function checks(p) {
+    const rows = [['Щит / линия','Проверка','Результат','Пояснение']];
+    for (const link of p.boardLinks || []) {
+      const report = U.linkReport(p, link);
+      for (const item of report.checks) {
+        rows.push([link.tag + ' · ' + link.cable.mark, item.name,
+          item.level === 'nodata' ? 'Нет данных' : item.pass ? 'Выполнено' : 'Не выполнено', item.detail]);
+      }
+    }
+    const conflicts = M.tagConflicts(p);
+    rows.push(['Проект', 'Уникальность обозначений', conflicts.length ? 'Не выполнено' : 'Выполнено',
+      conflicts.length ? conflicts.map(item => item.tag + ' в ' + item.boards.join(' и ')).join('; ')
+        : 'Все обозначения аппаратов уникальны']);
+    rows.push(['Проект', 'Циклические соединения щитов', U.cycles(p).length ? 'Не выполнено' : 'Выполнено',
+      U.cycles(p).length ? 'Найден цикл' : 'Циклов нет']);
+    for (const board of M.allBoards(p)) {
+      const missing = M.inletCores(board).filter(core => !(board.inlets || []).flatMap(inlet => inlet.connections || [])
+        .some(connection => connection.core === core.name));
+      rows.push([board.designation, 'Физический ввод и контакты жил',
+        (board.inlets || []).length && !missing.length ? 'Выполнено' : 'Не выполнено',
+        (board.inlets || []).length ? (missing.length ? 'Не подключены: ' + missing.map(core => core.label).join(', ')
+          : 'Все жилы подключены к аппаратам') : 'Ввод не задан']);
+    }
+    return rows;
+  }
+
+  function specRows(board) {
+    return [['Маркировка','Аппарат','Производитель','Артикул','Мод.','Кол-во','Номинал'],
+      ...M.bom(board).map(part => [part.tags.join(', '), part.name, part.brand, part.sku, part.width,
+        part.quantity, part.rating])];
+  }
+
+  function totalSpec(p) {
+    const rows = [['Позиция','Аппарат','Производитель','Артикул','Мод.','Кол-во','Где установлен']];
+    const usage = new Map();
+    for (const board of M.allBoards(p)) {
+      for (const device of board.devices) {
+        const key = device.part;
+        if (!usage.has(key)) usage.set(key, {count:0, boards:new Set()});
+        usage.get(key).count++;
+        usage.get(key).boards.add(board.designation);
+      }
+    }
+    for (const [part, info] of usage) {
+      const spec = M.catalog.devices[part];
+      rows.push([part, spec.name, spec.brand, spec.sku, spec.width, info.count, [...info.boards].join(', ')]);
+    }
+    return rows;
+  }
+
+  function pdf(input, options = {}) {
+    const p = M.validate(input);
+    const fonts = options.fonts ? {
+      regular:E.internals.parseFont(options.fonts.regular),
+      bold:E.internals.parseFont(options.fonts.bold ?? options.fonts.regular),
+    } : null;
+    const size = sheetSize(options.format);
+    const info = {code:options.code || 'РП.01.00.00', organization:options.organization || 'Рейка · учебный проект',
+      author:options.author || '', checker:options.checker || '', date:options.date || dateText(),
+      status:E.internals.status};
+    const area = box(26, 30, paper.width - 52, 375);
+    const pages = [];
+    pages.push(titlePage(p, fonts, options));
+    // Общая схема электроснабжения.
+    const schemePage = blank('ОБЩАЯ СХЕМА ЭЛЕКТРОСНАБЖЕНИЯ', p, fonts);
+    projectScheme(schemePage, p, {x:area.x, y:96, width:area.width, height:area.height - 66});
+    pages.push(schemePage);
+    // Общая компоновка.
+    const layoutPage = blank('ОБЩАЯ КОМПОНОВКА ЩИТОВ', p, fonts);
+    const summary = P.layout(p, {collapsed:M.allBoards(p).map(board => board.id)});
+    const k = Math.min(area.width / summary.width, (area.height - 66) / summary.height);
+    const ox = area.x + (area.width - summary.width * k) / 2, oy = 96;
+    for (const item of summary.items) {
+      const x = ox + item.x * k, y = oy + item.y * k, w = item.width * k, h = item.height * k;
+      layoutPage.line(x, y, x + w, y, {color:'0.14 0.24 0.3', width:.9});
+      layoutPage.line(x, y + h, x + w, y + h, {color:'0.14 0.24 0.3', width:.9});
+      layoutPage.line(x, y, x, y + h, {color:'0.14 0.24 0.3', width:.9});
+      layoutPage.line(x + w, y, x + w, y + h, {color:'0.14 0.24 0.3', width:.9});
+      layoutPage.label(x + 4, y + 12, Math.max(4, 9 * k), item.board.designation + ' · ' + item.board.title, {bold:true});
+      layoutPage.label(x + 4, y + 24, Math.max(3.4, 7 * k), 'Аппаратов ' + item.board.devices.length +
+        ' · реек ' + item.board.rows.length + ' · ' + (M.supplyNames[item.board.supply] || 'сеть не указана'));
+      layoutPage.label(x + 4, y + 36, Math.max(3.4, 7 * k), 'P = ' + item.power + ' Вт');
+      item.board.rows.forEach((slots, row) => layoutPage.line(x + 4, y + 44 + row * 8 * k + 4,
+        x + w - 4, y + 44 + row * 8 * k + 4, {color:'0.25 0.36 0.42', width:.6}));
+    }
+    for (const link of summary.links) {
+      for (let index = 1; index < link.points.length; index++) {
+        const a = link.points[index - 1], b = link.points[index];
+        layoutPage.line(ox + a.x * k, oy + a.y * k, ox + b.x * k, oy + b.y * k,
+          {color:'0.7 0.35 0.1', width:1});
+      }
+      layoutPage.label(ox + link.labelX * k, oy + link.labelY * k, Math.max(3, 6 * k), link.label,
+        {color:'0.55 0.29 0.07'});
+    }
+    pages.push(layoutPage);
+    // Каждый щит: схема, компоновка, схема соединений.
+    for (const board of M.allBoards(p)) {
+      const scheme = blank('ОДНОЛИНЕЙНАЯ СХЕМА · ' + board.designation, board, fonts);
+      boardScheme(scheme, board, {x:area.x, y:96, width:area.width, height:area.height - 66});
+      pages.push(scheme);
+      const layout = blank('КОМПОНОВКА ЩИТА · ' + board.designation, board, fonts);
+      boardLayout(layout, board, {x:area.x, y:96, width:area.width, height:area.height - 66});
+      pages.push(layout);
+      const wiring = blank('СХЕМА СОЕДИНЕНИЙ · ' + board.designation, board, fonts);
+      boardScheme(wiring, board, {x:area.x, y:96, width:area.width, height:area.height - 66},
+        {connections:true});
+      pages.push(wiring);
+    }
+    // Журналы, спецификации, расчёты и проверки.
+    pages.push(...tablePages(p, 'МЕЖЩИТОВОЙ КАБЕЛЬНЫЙ ЖУРНАЛ',
+      [['Марка',34],['Щит',58],['Куда',96],['Щит',58],['Куда',96],['Ф',18],['Кабель',74],['Жил',20],
+        ['мм²',22],['Мат.',34],['м',24],['Условия',52],['Ib',24],['In',22],['ΔU',28],['Проверка',58]],
+      interBoardJournal(p).slice(1),
+      'Расчёт по IEC 60364-5-52 с условиями пользователя. Автосечение можно заменить вручную.', fonts));
+    pages.push(...tablePages(p, 'ЖУРНАЛ ВНУТРЕННЕЙ КОММУТАЦИИ',
+      [['Щит',58],['Провод',90],['Откуда',190],['Куда',190],['Фаза',44],['мм²',40],['м',32],['Марка',100]],
+      internalJournal(p).slice(1), 'Клеммы условные: сверяйте с паспортом изделия.', fonts));
+    for (const board of M.allBoards(p)) {
+      pages.push(...tablePages(p, 'СПЕЦИФИКАЦИЯ · ' + board.designation + ' · ' + board.title,
+        [['Маркировка',120],['Аппарат',200],['Производитель',120],['Артикул',140],['Мод.',36],['Кол.',36],['Номинал',80]],
+        specRows(board).slice(1), 'Позиции щита ' + board.designation + '.', fonts));
+    }
+    pages.push(...tablePages(p, 'ОБЩАЯ СПЕЦИФИКАЦИЯ ОБОРУДОВАНИЯ И МАТЕРИАЛОВ',
+      [['Позиция',60],['Аппарат',200],['Производитель',120],['Артикул',140],['Мод.',36],['Кол.',36],['Где',120]],
+      totalSpec(p).slice(1), 'Все щиты проекта.', fonts));
+    pages.push(...tablePages(p, 'ИНЖЕНЕРНЫЕ РАСЧЁТЫ',
+      [['Щит',52],['Путь питания',230],['ΣΔU уч., %',60],['Линия',170],['ΔU линии, %',58],['ΣΔU, %',48],['Порог',36],['Данные',90]],
+      calculations(p).slice(1), 'Суммарное падение от главного ввода до конечного потребителя.', fonts));
+    pages.push(...tablePages(p, 'РЕЗУЛЬТАТЫ НОРМАТИВНЫХ ПРОВЕРОК',
+      [['Щит / линия',120],['Проверка',190],['Результат',80],['Пояснение',280]],
+      checks(p).slice(1), 'Неполные данные отмечены как «Нет данных». Проект не считается проверенным полностью.', fonts));
+    // Рамки, основные надписи и номера листов.
+    const subtitles = ['Титульный лист','Общая схема электроснабжения','Общая компоновка щитов'];
+    pages.forEach((page, index) => {
+      frame(page, {...info, sheet:index + 1, sheets:pages.length, scale:1,
+        code:info.code + (index ? ' л.' + (index + 1) : ''),
+        title:index === 0 ? p.title : (subtitles[index] || page.title || p.title),
+        subtitle:index === 0 ? 'Комплект документации' : 'Схемы, журналы и спецификации'});
+      page.size = size;
+    });
+    return E.internals.writePdf(pages, fonts);
+  }
+
+  return {pdf, sheetSize, formats, projectScheme, boardScheme, boardLayout, interBoardJournal,
+    internalJournal, calculations, checks, totalSpec, specRows};
+})();
+
+if (typeof module !== 'undefined') module.exports = StudioDocs;

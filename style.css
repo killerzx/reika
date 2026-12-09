@@ -213,3 +213,12 @@ output:empty{display:none}
 .link-level.warning{background:#f7e7c8;color:#7a4b12}
 .link-level.critical{background:#f6d6d6;color:#8a2626}
 .link-level.nodata{background:#e2e2e2;color:#555}
+
+/* Проект: дерево щитов, условия прокладки и сохранённые проекты */
+.tree{display:flex;flex-direction:column;gap:.2rem;margin:.5rem 0}
+.tree-row{display:flex;justify-content:space-between;gap:.5rem;border-left:2px solid #cfdae1;padding:.15rem .4rem}
+.tree-row strong{font-size:.85rem}
+.conditions{border:1px solid #cfdae1;border-radius:8px;padding:.5rem;margin:.5rem 0}
+.conditions legend{padding:0 .3rem;font-size:.8rem;color:#3c5768}
+.ps-board{cursor:move}
+.ps-node{cursor:move}

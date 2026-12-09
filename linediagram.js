@@ -490,7 +490,8 @@ const StudioLine = (() => {
       width:sheet.info.width, height:sheet.info.height, sheet:sheet.info };
   }
 
-  return { grid, layout, draw, toSvg, sheetOf, sheetSize, polesOf, ratingOf, textWidth, styles };
+  return { grid, layout, draw, toSvg, sheetOf, sheetSize, polesOf, ratingOf, textWidth, styles,
+    symbolOf, labelsOf, depths, el };
 })();
 
 if (typeof module !== 'undefined') module.exports = StudioLine;

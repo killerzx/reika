@@ -184,6 +184,7 @@ const Studio = (() => {
     }
     const diagram = diagramPositions(project.diagram, devices);
     const lines = linesOf(project.lines, devices);
+    const kind = ['main','sub','distribution'].includes(project.kind) ? project.kind : 'sub';
     const id = text(project.id,40) ? project.id.trim() : 'board-1';
     const designation = text(project.designation,24) ? project.designation.trim() : 'ЩО-1';
     const location = text(project.location,60) ? project.location.trim() : '';
@@ -191,7 +192,7 @@ const Studio = (() => {
     const position = rawPosition && Number.isFinite(rawPosition.x) && Number.isFinite(rawPosition.y)
       ? {x:Math.max(0,Math.min(4000,Math.round(rawPosition.x))),y:Math.max(0,Math.min(4000,Math.round(rawPosition.y)))}
       : {x:40,y:40};
-    const normalized = {version:2,id,designation,location,position,...(supply===undefined?{}:{supply}),
+    const normalized = {version:2,id,designation,location,position,kind,...(supply===undefined?{}:{supply}),
       title:project.title.trim(),enclosure:project.enclosure,rows,devices,links};
     const inlets = supply === undefined ? undefined : inletsOf(project, normalized, rows, devices);
     const inlet = inlets ? inlets[0] : undefined;
@@ -201,7 +202,52 @@ const Studio = (() => {
 
   // --- Проект из нескольких щитов --------------------------------------
   const boardFields = Object.freeze(['version','id','designation','location','position','supply','title',
-    'enclosure','rows','devices','links','lines','diagram','inlets','inlet']);
+    'enclosure','rows','devices','links','lines','diagram','inlets','inlet','kind']);
+  // Условия прокладки межщитовой линии: способ, температура воздуха, группировка,
+  // материал и изоляция жил. Расчёт по ним выполняет multi.js.
+  const layingCodes = Object.freeze(['A1','A2','B1','B2','C','D1','D2']);
+  const insulations = Object.freeze(['pvc','xlpe']);
+  const linkRoles = Object.freeze(['main','reserve','generator','inverter']);
+  const linkKinds = Object.freeze(['cable','ats','busbar']);
+
+  function conditionsOf(raw) {
+    if (raw === undefined || raw === null) return undefined;
+    if (typeof raw !== 'object' || Array.isArray(raw)) throw Error('Некорректные условия прокладки линии.');
+    const method = raw.method === undefined ? 'B1' : raw.method;
+    if (!layingCodes.includes(method)) throw Error('Способ прокладки: A1, A2, B1, B2, C, D1 или D2.');
+    const ambient = raw.ambient === undefined ? 30 : raw.ambient;
+    if (!Number.isFinite(ambient) || ambient < -5 || ambient > 50) throw Error('Температура воздуха: от −5 до 50 °C.');
+    const grouped = raw.grouped === undefined ? 1 : raw.grouped;
+    if (!Number.isFinite(grouped) || grouped < 0.2 || grouped > 1) throw Error('Групповой коэффициент: от 0,2 до 1.');
+    const insulation = raw.insulation === undefined ? 'pvc' : raw.insulation;
+    if (!insulations.includes(insulation)) throw Error('Изоляция жил: ПВХ (pvc) или сшитый полиэтилен (xlpe).');
+    return {method, ambient:Math.round(ambient), grouped, insulation};
+  }
+
+  // Ошибочные циклические соединения: путь по связям возвращается в свой щит.
+  function boardCycles(links) {
+    const out = new Map();
+    for (const link of links) {
+      if (!out.has(link.from.board)) out.set(link.from.board, []);
+      out.get(link.from.board).push(link.to.board);
+    }
+    const state = new Map(), stack = [], found = [];
+    function visit(id) {
+      if (state.get(id) === 2) return;
+      if (state.get(id) === 1) {
+        const start = stack.indexOf(id);
+        if (start >= 0) found.push([...stack.slice(start), id]);
+        return;
+      }
+      state.set(id, 1);
+      stack.push(id);
+      for (const next of out.get(id) || []) visit(next);
+      stack.pop();
+      state.set(id, 2);
+    }
+    for (const id of out.keys()) visit(id);
+    return found;
+  }
   const stripBoard = p => Object.fromEntries(boardFields.filter(key=>p[key]!==undefined).map(key=>[key,p[key]]));
 
   function endpointOf(raw, board, label) {
@@ -217,14 +263,20 @@ const Studio = (() => {
     if (raw === undefined || raw === null) return [];
     if (!Array.isArray(raw) || raw.length > 200) throw Error('Некорректный список межщитовых связей.');
     const byId = new Map(boards.map(board => [board.id, board]));
-    const ids = new Set();
-    return raw.map(link => {
+    const ids = new Set(), tags = new Set();
+    return raw.map((link, index) => {
       if (!link || !text(link.id,80) || ids.has(link.id)) throw Error('Проверьте ID межщитовой связи.');
       ids.add(link.id);
+      const tag = text(link.tag,24) ? link.tag.trim() : 'К' + index;
+      if (tags.has(tag)) throw Error('Повторная маркировка межщитовой линии: ' + tag + '.');
+      tags.add(tag);
       const from = byId.get(link.from?.board), to = byId.get(link.to?.board);
       if (!from || !to) throw Error('Щит межщитовой связи не найден.');
       if (from.id === to.id) throw Error('Межщитовая связь соединяет один и тот же щит.');
       const phases = link.phases === 3 ? 3 : 1;
+      const role = linkRoles.includes(link.role) ? link.role : (index === 1 ? 'reserve' : 'main');
+      const kind = linkKinds.includes(link.kind) ? link.kind : 'cable';
+      const conditions = conditionsOf(link.conditions);
       const cable = link.cable || {};
       if (!text(cable.mark,40)) throw Error('Укажите марку межщитового кабеля.');
       if (!Number.isInteger(cable.cores) || cable.cores < 2 || cable.cores > 5) throw Error('Число жил межщитового кабеля: от 2 до 5.');
@@ -233,20 +285,42 @@ const Studio = (() => {
       if (!Number.isFinite(cable.length) || cable.length < 0.5 || cable.length > 2000) throw Error('Длина межщитовой линии: от 0,5 до 2000 м.');
       return {
         id:link.id.trim(),
-        tag:text(link.tag,24) ? link.tag.trim() : 'К' + (ids.size),
+        tag,
         from:{board:from.id, ...endpointOf(link.from, from, 'питающего щита')},
         to:{board:to.id, ...endpointOf(link.to, to, 'питаемого щита')},
-        phases,
+        phases, role, kind,
         cable:{mark:cable.mark.trim(),cores:cable.cores,section:cable.section,
-          material:cable.material || 'copper',length:cable.length},
+          material:cable.material || 'copper',length:cable.length,
+          ...(cable.insulation === undefined ? {} : {insulation:conditionsOf({insulation:cable.insulation}).insulation})},
+        ...(conditions === undefined ? {} : {conditions}),
         calcMode:link.calcMode === 'manual' ? 'manual' : 'auto',
         ...(link.locked === true ? {locked:true} : {}),
       };
     });
   }
 
+  // Ручное положение корпусов на общей схеме проекта: {boards:{id:{x,y}}}.
+  function projectLayoutOf(raw, boards) {
+    if (raw === undefined || raw === null) return undefined;
+    if (typeof raw !== 'object' || Array.isArray(raw)) throw Error('Некорректное положение щитов на схеме.');
+    const byId = new Set(boards.map(board => board.id)), out = {};
+    const point = value => {
+      if (!value || !['x','y'].every(key => Number.isFinite(value[key])) ||
+          value.x < 0 || value.y < 0 || value.x > 20000 || value.y > 20000) {
+        throw Error('Некорректное положение щита на схеме.');
+      }
+      return {x:Math.round(value.x), y:Math.round(value.y)};
+    };
+    if (raw.boards && typeof raw.boards === 'object' && !Array.isArray(raw.boards)) {
+      out.boards = {};
+      for (const [id, position] of Object.entries(raw.boards)) if (byId.has(id)) out.boards[id] = point(position);
+    }
+    return Object.keys(out).length ? out : undefined;
+  }
+
   function validate(input) {
     if (!input || ![1,2].includes(input.version)) throw Error('Формат проекта не поддерживается.');
+    // Скрытая проверка формата файла: проект и щиты одного вида.
     const rawBoards = Array.isArray(input.boards) ? input.boards : [];
     if (rawBoards.length > 64) throw Error('Слишком много щитов в проекте.');
     const boards = rawBoards.map(board => normalizeBoard({...board, version:2, boards:undefined, boardLinks:undefined}));
@@ -257,7 +331,13 @@ const Studio = (() => {
       ids.add(board.id);
     }
     const boardLinks = boardLinksOf(input.boardLinks, [active, ...boards]);
-    return {...active, boards, boardLinks, activeBoard:active.id};
+    const cycles = boardCycles(boardLinks);
+    if (cycles.length) {
+      const names = cycles[0].map(id => (id === active.id ? active : boards.find(board => board.id === id))?.designation || id);
+      throw Error('Циклическое соединение щитов: ' + names.join(' → ') + '. Разорвите линию.');
+    }
+    const layout = projectLayoutOf(input.layout, [active, ...boards]);
+    return {...active, boards, boardLinks, activeBoard:active.id, ...(layout === undefined ? {} : {layout})};
   }
 
   function allBoards(p) {
@@ -349,6 +429,44 @@ const Studio = (() => {
 
   function disconnectBoards(p, id) {
     return validate({...p, boardLinks:(p.boardLinks || []).filter(link => link.id !== id)});
+  }
+
+  function setBoardPosition(p, id, position) {
+    const boards = {...(p.layout?.boards || {}), [id]:position};
+    return validate({...p, layout:{...p.layout, boards}});
+  }
+
+  // Обозначения аппаратов должны быть уникальны во всём проекте.
+  function tagConflicts(p) {
+    const seen = new Map(), out = [];
+    for (const board of allBoards(p)) {
+      for (const device of board.devices) {
+        const previous = seen.get(device.tag);
+        if (previous) out.push({tag:device.tag, boards:[previous.designation, board.designation],
+          devices:[previous.id, device.id]});
+        else seen.set(device.tag, {id:device.id, designation:board.designation});
+      }
+    }
+    return out;
+  }
+
+  // Переименование повторных обозначений с приставкой обозначения щита.
+  function uniqueTags(p) {
+    const used = new Set();
+    const rename = board => board.devices.map(device => {
+      let tag = device.tag;
+      if (used.has(tag)) {
+        const prefix = String(board.designation || board.id).slice(0, 10);
+        tag = prefix + '-' + device.tag;
+        let number = 2;
+        while (used.has(tag)) tag = (prefix + '-' + device.tag + '-' + number++).slice(0, 24);
+        tag = tag.slice(0, 24);
+      }
+      used.add(tag);
+      return tag === device.tag ? device : {...device, tag};
+    });
+    const devices = rename(p), boards = (p.boards || []).map(board => ({...board, devices:rename(board)}));
+    return validate({...p, devices, boards});
   }
 
   // Сводка по фазам: сколько аппаратов и проводников отнесено к каждой фазе.
@@ -456,7 +574,8 @@ const Studio = (() => {
     }
     const order = [...required];
     connections.sort((a,b)=>order.indexOf(a.core)-order.indexOf(b.core));
-    return {id, title, side, x:Math.round(raw.x), y:Math.round(raw.y), system:raw.system,
+    const role = ['main','reserve','generator','inverter'].includes(raw.role) ? raw.role : (index ? 'reserve' : 'main');
+    return {id, title, role, side, x:Math.round(raw.x), y:Math.round(raw.y), system:raw.system,
       cable:{mark:cable.mark.trim(), cores:cable.cores, section:cable.section},
       calcMode:raw.calcMode === 'manual' ? 'manual' : 'auto', connections};
   }
@@ -743,9 +862,82 @@ const Studio = (() => {
     return p;
   }
 
+  // Пять щитов одного дома: главный, два этажа, гараж и баня.
+  // Главный щит питает четыре нижестоящих щита межщитовыми линиями К1…К4.
+  function houseDemo() {
+    let p = {...empty('Главный щит дома'), id:'board-1', designation:'ЩГР-1', kind:'main',
+      location:'Вводно-распределительное устройство', position:{x:60,y:60}, rows:[18,18,18]};
+    p = add(p,'seA9MEM3150','hq-meter',{row:0,slot:0});
+    p = editDevice(p,'hq-meter',{tag:'PI1'});
+    p = add(p,'abb2CDS254001R0255','hq-input',{row:0,slot:5});
+    p = editDevice(p,'hq-input',{tag:'QF0'});
+    p = add(p,'abb2CSR255140R1404','hq-rcd',{row:0,slot:9});
+    p = editDevice(p,'hq-rcd',{tag:'QD0'});
+    const feeders = [['QF1','F1',2],['QF2','F2',4],['QF3','F3',6],['QF4','F4',8]];
+    for (const [tag,id,slot] of feeders) {
+      p = add(p,'abb2CDS252001R0325',id,{row:1,slot});
+      p = editDevice(p,id,{tag});
+    }
+    p = connect(p,'hw-1',{device:'hq-meter',pin:'P4'},{device:'hq-input',pin:'P1'},'W1');
+    p = connect(p,'hw-2',{device:'hq-input',pin:'P2'},{device:'hq-rcd',pin:'P1'},'W2');
+    p = { ...p, supply:400, lines:[
+      {id:'hl-1',consumer:'lighting',name:'Освещение общего пользования',power:600,voltage:230,phases:1,
+        length:22,cable:{mark:'ВВГнг(А)-LS',cores:3,section:1.5},side:'bottom',device:'F1',phase:'L1'},
+      {id:'hl-2',consumer:'socket',name:'Розетки прихожей',power:1200,voltage:230,phases:1,
+        length:16,cable:{mark:'ВВГнг(А)-LS',cores:3,section:2.5},side:'bottom',device:'F2',phase:'L2'},
+      {id:'hl-3',consumer:'pump',name:'Насос водоснабжения',power:1100,voltage:230,phases:1,
+        length:28,cable:{mark:'ВВГнг(А)-LS',cores:3,section:2.5},side:'bottom',device:'F3',phase:'L3'}],
+      inlets:[{id:'in-hq',title:'Основной ввод',role:'main',side:'top',x:120,y:54,system:'TN-C-S',
+        cable:{mark:'ВВГнг(А)-LS',cores:5,section:10},
+        connections:['L1','L2','L3','N','PE'].map((core,index)=>({core,device:'hq-input',pin:'P'+(index+1)}))}] };
+    const branch = (id, tag, title, designation, location, x, y, inletTitle, lineData) => {
+      let inside = {version:2,id,title,designation,kind:'sub',location,position:{x,y},supply:230,
+        enclosure:null,rows:[12,12],devices:[],links:[],lines:[]};
+      inside = add(inside,'abb2CDS252001R0325','inp'); inside = editDevice(inside,'inp',{tag:tag+'QF0'});
+      inside = add(inside,'abbESB2020N06','rcd'); inside = editDevice(inside,'rcd',{tag:tag+'QD0'});
+      inside = add(inside,'abb2CDS251001R0165',tag+'Q1'); inside = editDevice(inside,tag+'Q1',{tag:tag+'Q1'});
+      inside = add(inside,'abb2CDS251001R0105',tag+'Q2'); inside = editDevice(inside,tag+'Q2',{tag:tag+'Q2'});
+      inside = add(inside,'abb2CDS251001R0165',tag+'Q3'); inside = editDevice(inside,tag+'Q3',{tag:tag+'Q3'});
+      inside = connect(inside,'iw-'+id,{device:'inp',pin:'P2'},{device:'rcd',pin:'P1'},'W1');
+      inside = {...inside, lines:lineData.map((line,index)=>({...line,id:'l-'+id+'-'+(index+1),
+        device:tag+'Q'+(index+1)}))};
+      inside = normalizeBoard({...inside, inlets:[{id:'in-'+id,title:inletTitle,role:'main',side:'top',x:120,y:54,
+        system:'TN-C-S',cable:{mark:'ВВГнг(А)-LS',cores:3,section:inletTitle.includes('Резерв')?4:6},
+        connections:[{core:'L',device:'inp',pin:'P1'},{core:'N',device:'inp',pin:'P2'},{core:'PE',device:'inp',pin:'P3'}]}]});
+      return validate({...p, boards:[...(p.boards||[]), inside]});
+    };
+    p = branch('board-2','F1','Щит первого этажа','ЩЭ-1','Первый этаж, ниша',60,520,'Основной ввод',[
+      {consumer:'socket',name:'Розетки гостиной',power:1600,voltage:230,phases:1,length:14,cable:{mark:'ВВГнг(А)-LS',cores:3,section:2.5},side:'bottom'},
+      {consumer:'lighting',name:'Освещение этажа',power:500,voltage:230,phases:1,length:22,cable:{mark:'ВВГнг(А)-LS',cores:3,section:1.5},side:'bottom'},
+      {consumer:'boiler',name:'Электрокотёл',power:4000,voltage:230,phases:1,length:9,cable:{mark:'ВВГнг(А)-LS',cores:3,section:4},side:'bottom'}]);
+    p = branch('board-3','F2','Щит второго этажа','ЩЭ-2','Второй этаж, коридор',520,520,'Основной ввод',[
+      {consumer:'socket',name:'Розетки спальни',power:1200,voltage:230,phases:1,length:12,cable:{mark:'ВВГнг(А)-LS',cores:3,section:2.5},side:'bottom'},
+      {consumer:'waterHeater',name:'Бойлер',power:2000,voltage:230,phases:1,length:8,cable:{mark:'ВВГнг(А)-LS',cores:3,section:2.5},side:'bottom'},
+      {consumer:'washer',name:'Стиральная машина',power:2200,voltage:230,phases:1,length:10,cable:{mark:'ВВГнг(А)-LS',cores:3,section:2.5},side:'bottom'}]);
+    p = branch('board-4','G','Гаражный щит','ЩГ-1','Гараж, у ворот',980,520,'Основной ввод',[
+      {consumer:'socket',name:'Розетки гаража',power:1800,voltage:230,phases:1,length:15,cable:{mark:'ВВГнг(А)-LS',cores:3,section:2.5},side:'bottom'},
+      {consumer:'motor',name:'Сварочный аппарат',power:3500,voltage:230,phases:1,length:12,cable:{mark:'ВВГнг(А)-LS',cores:3,section:4},side:'bottom'}]);
+    p = branch('board-5','B','Щит бани','ЩБ-1','Баня, тамбур',60,980,'Основной ввод',[
+      {consumer:'waterHeater',name:'Водонагреватель бани',power:3000,voltage:230,phases:1,length:11,cable:{mark:'ВВГнг(А)-LS',cores:3,section:4},side:'bottom'},
+      {consumer:'lighting',name:'Освещение бани',power:400,voltage:230,phases:1,length:18,cable:{mark:'ВВГнг(А)-LS',cores:3,section:1.5},side:'bottom'}]);
+    const links = [
+      {id:'bl-2',tag:'К1',from:{board:'board-1',device:'F1',pin:'P2'},to:{board:'board-2',device:'inp',pin:'P1'},phases:1,
+        cable:{mark:'ВВГнг(А)-LS',cores:3,section:6,material:'copper',length:24},conditions:{method:'B1',ambient:30,grouped:1,insulation:'pvc'}},
+      {id:'bl-3',tag:'К2',from:{board:'board-1',device:'F2',pin:'P2'},to:{board:'board-3',device:'inp',pin:'P1'},phases:1,
+        cable:{mark:'ВВГнг(А)-LS',cores:3,section:6,material:'copper',length:32},conditions:{method:'B1',ambient:30,grouped:1,insulation:'pvc'}},
+      {id:'bl-4',tag:'К3',from:{board:'board-1',device:'F3',pin:'P2'},to:{board:'board-4',device:'inp',pin:'P1'},phases:1,
+        cable:{mark:'ВВГнг(А)-LS',cores:3,section:4,material:'copper',length:18},conditions:{method:'B2',ambient:25,grouped:0.9,insulation:'pvc'}},
+      {id:'bl-5',tag:'К4',from:{board:'board-1',device:'F4',pin:'P2'},to:{board:'board-5',device:'inp',pin:'P1'},phases:1,
+        cable:{mark:'ВВГнг(А)-LS',cores:3,section:4,material:'copper',length:46},conditions:{method:'D2',ambient:20,grouped:1,insulation:'pvc'}},
+    ];
+    p = switchBoard(validate({...p, boardLinks:links}), 'board-1');
+    return validate(p);
+  }
+
   function demos() {
     return [
       {id:'workshop',title:'Щит мастерской',summary:'Три рейки, счётчик, УЗО и автомат группы.',project:demo()},
+      {id:'house',title:'Дом: пять щитов',summary:'Главный щит, два этажа, гараж и баня. Полный комплект документов.',project:houseDemo()},
       {id:'multi',title:'Два щита: квартира и гараж',summary:'Межщитовая линия, общая схема и отдельные щиты.',project:multiDemo()},
       {id:'apartment',title:'Квартирный щит',summary:'Две рейки, вводной автомат, УЗО и линии групп.',project:apartmentDemo()},
       {id:'office',title:'Офисный щит',summary:'Трёхфазный ввод, счётчик и шесть групп.',project:officeDemo()},
@@ -756,7 +948,8 @@ const Studio = (() => {
     diagram,history,record,undo,redo,zoom,snap,railTarget,csvCell,demo,demos,terminals,terminalRows,setTerminal,
     phaseSummary,phaseWarnings,diagramPositions,inletCores,inletTarget,inletChecks,inletSides,earthing,coreColors,cableMarks,
     allBoards,boardOf,switchBoard,editBoard,addBoard,duplicateBoard,removeBoard,moveBoard,
-    connectBoards,editBoardLink,disconnectBoards,stripBoard,
+    connectBoards,editBoardLink,disconnectBoards,stripBoard,setBoardPosition,
+    tagConflicts,uniqueTags,houseDemo,boardCycles,layingCodes,insulations,linkRoles,linkKinds,
     wireMaterials,wireLugs,layingMethods,calcModes,inletSidesList:inletSides,
     setInlet:(p,patch,index=0)=>{
       const list = (p.inlets || (p.inlet ? [p.inlet] : [])).map((item,i)=>i===index?{...item,...patch}:item);

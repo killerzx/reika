@@ -30,7 +30,7 @@ const RailEditor = (() => {
       <div class="editor-head"><div><p class="eyebrow">${demo?'Интерактивная демонстрация':'Рабочее пространство'}</p><h1 data-title></h1></div>
       <div class="group"><button data-act="undo" aria-label="Отменить">↶</button><button data-act="redo" aria-label="Повторить">↷</button>
       <button data-act="new">Новый проект</button><button data-act="import">Импорт</button><input data-file type="file" accept=".json,application/json" hidden>
-      <details class="export-menu"><summary>Экспорт</summary><div class="group"><button data-act="json">JSON</button><button data-act="pdf">PDF</button><button data-act="svg">SVG</button><button data-act="dxf">DXF</button><button data-act="xlsx">XLSX</button></div></details><details class="export-menu" data-act="history-menu"><summary>История</summary><div class="menu-body" data-history></div></details>
+      <details class="export-menu"><summary>Экспорт</summary><div class="group"><button data-act="json">JSON</button><button data-act="pdf">PDF щита</button><button data-act="pdf-full">PDF проекта</button><select data-format aria-label="Формат листа"><option value="A4">A4</option><option value="A3">A3</option><option value="A2">A2</option></select><button data-act="svg">SVG</button><button data-act="dxf">DXF</button><button data-act="xlsx">XLSX</button></div></details><details class="export-menu" data-act="history-menu"><summary>История</summary><div class="menu-body" data-history></div></details>
       <details class="export-menu" data-act="share-menu"><summary>Ссылка</summary><div class="menu-body" data-share></div></details><button data-act="print">Печать / PDF</button><button class="primary" data-act="save">Сохранить</button></div></div>
       <p class="editor-status" role="status" data-status></p>
       <div class="editor-grid"><aside class="editor-side"><h2>Добавить аппарат</h2><label>Производитель<select data-brand><option value="">Все производители</option></select></label><input data-filter aria-label="Поиск оборудования" placeholder="Поиск по названию или артикулу"><div data-parts class="parts"></div>      <div class="group list-pages" data-part-pages></div><button data-act="catalog" type="button">Открыть каталог…</button></aside>
@@ -50,6 +50,9 @@ const RailEditor = (() => {
       <button data-act="board-del">Удалить</button>
       <button data-act="board-connect">Соединить щиты</button>
       <button data-act="scheme">Схема проекта</button>
+      <button data-act="expand-all">Развернуть все</button>
+      <button data-act="collapse-all">Свернуть все</button>
+      <button data-act="project-check">Проверить проект</button>
       <span class="fine" data-board-count></span></div><div class="canvas-tools">
       <button data-act="layout" aria-pressed="true">Компоновка</button><button data-act="wiring" aria-pressed="false">Провода</button><button data-act="diagram" aria-pressed="false">Однолинейная</button><button data-act="spec" aria-pressed="false">Спецификация</button>
       <button data-act="out" aria-label="Уменьшить">−</button><output data-scale></output><button data-act="in" aria-label="Увеличить">+</button>
@@ -82,8 +85,23 @@ const RailEditor = (() => {
       <div class="pair"><label>Сечение, мм²<input name="section" type="number" step="any" min="0.5" max="300" value="2.5" required></label>
       <label>Сечение<select name="calcMode"><option value="auto">Авто</option><option value="manual">Ручное</option></select></label></div>
       <label>Материал жилы<select name="material"><option value="copper">Медь</option><option value="aluminium">Алюминий</option></select></label>
+      <label>Назначение линии<select name="role"><option value="main">Основная</option><option value="reserve">Резервная</option><option value="generator">Генератор</option><option value="inverter">Инвертор</option></select></label>
+      <fieldset class="conditions"><legend>Условия прокладки</legend>
+      <div class="pair"><label>Способ<select name="method"><option>A1</option><option>A2</option><option selected>B1</option><option>B2</option><option>C</option><option>D1</option><option>D2</option></select></label>
+      <label>Изоляция<select name="insulation"><option value="pvc">ПВХ</option><option value="xlpe">XLPE</option></select></label></div>
+      <div class="pair"><label>Температура, °C<input name="ambient" type="number" min="-5" max="50" value="30" required></label>
+      <label>Групповой коэффициент<input name="grouped" type="number" step="0.05" min="0.2" max="1" value="1" required></label></div></fieldset>
       <button>Соединить щиты</button></form>
       <div data-boardlinks-list></div><p class="fine" data-boardlink-result></p></details>
+      <details data-project-panel open><summary>Проект: дерево, проверки и обозначения</summary>
+      <div data-tree class="tree"></div><p class="fine" data-project-check></p>
+      <button type="button" data-act="unique-tags">Сделать обозначения уникальными</button>
+      <label>Перейти к аппарату другого щита<select data-jump></select></label>
+      <button type="button" data-act="jump">Открыть аппарат</button></details>
+      <details data-projects-panel><summary>Сохранённые проекты</summary>
+      <div data-projects-list></div><p class="fine" data-autosave>Автосохранение включается в локальном режиме.</p>
+      <button type="button" data-act="save-copy">Создать копию проекта</button>
+      <button type="button" data-act="version-list">История версий</button></details>
       <details data-inlet-panel open><summary>Ввод питания</summary>
       <p class="fine" data-inlet-empty>Сеть не указана. Выберите сеть в свойствах проекта или добавьте однофазный ввод кнопкой ниже. <button type="button" data-act="inlet-supply">Добавить ввод 230 В</button></p>
       <div data-inlet-list class="inlet-list"></div>
@@ -149,7 +167,7 @@ const RailEditor = (() => {
     const canvas = q('svg'), g = M.geometry;
     let history = M.history(M.validate(initial)), selected, drag, mode='layout', view={x:0,y:0,k:1};
     let saving = false, saved=history.now, animationTimer, portStart, wireId, addingVia=false, proposed;
-    let inletId, pendingCore;
+    let inletId, pendingCore, collapsedBoards=new Set(), projectId=options.projectId, autosaveTimer;
     let lastRoutesProject, cachedRoutes, partPage=0, planned, fontsLoaded;
     const routes=()=>{if(lastRoutesProject!==project()){lastRoutesProject=project();cachedRoutes=R.routes(project());}return cachedRoutes;};
     const dirty=()=>!demo&&JSON.stringify(saved)!==JSON.stringify(history.now);
@@ -161,10 +179,20 @@ const RailEditor = (() => {
         history = M.record(history,change(project()));
         status(message);
         render();
+        scheduleAutosave();
       } catch(error) { status(error.message); }
     }
 
     async function store() {
+      if(options.projects){
+        try{
+          const entry=StudioStore.save(project(),{id:projectId});
+          projectId=entry.id; saved=project();
+          status('Проект сохранён в браузере: '+entry.title+'.');
+          renderProjectsPanel();
+        }catch(error){ status(error.message); }
+        return;
+      }
       if (saving) return;
       const snapshot = project();
       saving = true;
@@ -459,7 +487,7 @@ const RailEditor = (() => {
       });
       return {boxes,width:130+(Math.max(0,...columns.keys())+1)*470,height:140+Math.max(1,...[...columns.values()].map(items=>items.length))*170};
     }
-    function drawScheme(){
+    function drawSchemeLegacy(){
       const p=project(), bounds=canvas.getBoundingClientRect(), area=schemeLayout(), boxes=area.boxes;
       canvas.setAttribute('viewBox','0 0 '+Math.max(1,bounds.width)+' '+Math.max(1,bounds.height));
       const stage=svg('g',{transform:`translate(${view.x} ${view.y}) scale(${view.k})`});
@@ -492,6 +520,70 @@ const RailEditor = (() => {
       canvas.replaceChildren(stage);
       canvas.dataset.diagramWidth=area.width;
       q('scale').textContent=Math.round(view.k*100)+'%';
+    }
+    // Полная схема проекта: все аппараты, вводы и межщитовые кабели.
+    function schemeModel(){ return StudioProjectScheme.layout(project(),{collapsed:[...collapsedBoards]}); }
+    function drawScheme(){
+      const bounds=canvas.getBoundingClientRect();
+      const model=schemeModel();
+      canvas.setAttribute('viewBox','0 0 '+Math.max(1,bounds.width)+' '+Math.max(1,bounds.height));
+      const stage=svg('g',{transform:`translate(${view.x} ${view.y}) scale(${view.k})`});
+      stage.append(svg('text',{x:60,y:56,class:'sheet-title'},'Однолинейная схема проекта · щитов '+M.allBoards(project()).length+
+        ' · аппаратов '+model.nodes.length+' · связей '+(project().boardLinks||[]).length));
+      const drawing=svg('g',{});
+      StudioProjectScheme.draw(drawing,project(),{collapsed:[...collapsedBoards]});
+      stage.append(drawing);
+      canvas.replaceChildren(stage);
+      canvas.dataset.diagramWidth=model.width;
+      q('scale').textContent=Math.round(view.k*100)+'%';
+    }
+    function renderProjectTools(){
+      const p=project(), tree=q('tree'), check=q('project-check'), jump=q('jump');
+      const report=U.report(p);
+      const line=node=>{
+        const row=html('div',undefined,'tree-row');
+        row.style.paddingLeft=(node.depth*12)+'px';
+        row.append(html('strong',node.designation),html('span',node.title+' · '+Math.round(node.power)+' Вт','fine'));
+        return row;
+      };
+      const flatten=(list,depth=0)=>list.flatMap(item=>[{...item,depth},...flatten(item.children,depth+1)]);
+      tree.replaceChildren(...flatten(U.tree(p)).map(line));
+      const conflicts=M.tagConflicts(p);
+      const data=[ 'Щитов: '+report.boards+' · связей: '+report.links.length+' · аппаратов: '+report.devices,
+        'Нагрузка проекта: '+Math.round(report.power)+' Вт',
+        'Критичных проверок: '+report.critical+' · предупреждений: '+report.warnings+' · без данных: '+report.noData,
+        conflicts.length?'Повторные обозначения: '+conflicts.map(item=>item.tag).join(', '):'Обозначения аппаратов уникальны',
+        U.cycles(p).length?'Найдены циклы питания':'Циклов питания нет',
+        report.complete?'Данных достаточно для проверки всех линий':'Проект не проверен полностью: не хватает данных' ];
+      check.textContent=data.join(' · ');
+      const devices=M.allBoards(p).flatMap(board=>board.devices.map(device=>[board,device]));
+      jump.replaceChildren(...devices.map(([board,device])=>new Option(board.designation+' · '+device.tag+' · '+device.label,board.id+'|'+device.id)));
+    }
+    function renderProjectsPanel(){
+      const box=q('projects-list');
+      if(!box) return;
+      if(!options.projects){ box.replaceChildren(html('p','Сохранение списка проектов доступно в локальном режиме.','fine')); return; }
+      const items=StudioStore.list();
+      if(!items.length){ box.replaceChildren(html('p','В этом браузере пока нет сохранённых проектов.','fine')); return; }
+      box.replaceChildren(...items.map(entry=>{
+        const row=html('div',undefined,'menu-row'), info=html('div');
+        info.append(html('strong',entry.title),html('span','Щитов '+entry.boards+' · '+dateFormat.format(new Date(entry.savedAt)),'fine'));
+        const open=html('button','Открыть');open.type='button';
+        open.onclick=()=>{ try{ const opened=StudioStore.open(entry.id); projectId=entry.id; commit(()=>opened.project,'Открыт проект «'+entry.title+'».'); fit(); }catch(error){ status(error.message); } };
+        const del=html('button','Удалить');del.type='button';
+        del.onclick=()=>{ if(!confirm('Удалить сохранённый проект «'+entry.title+'»?'))return; StudioStore.remove(entry.id); renderProjectsPanel(); };
+        row.append(info,open,del);
+        return row;
+      }));
+      q('autosave').textContent=projectId?'Автосохранение включено · проект '+projectId:'Автосохранение включено: первое сохранение создаст проект.';
+    }
+    function scheduleAutosave(){
+      if(!options.autosave||!options.projects){ return; }
+      clearTimeout(autosaveTimer);
+      autosaveTimer=setTimeout(()=>{
+        try{ const entry=StudioStore.save(history.now,{id:projectId}); projectId=entry.id; saved=history.now;
+          status('Автосохранено в браузере: '+dateFormat.format(new Date(entry.savedAt))); renderProjectsPanel(); }catch(error){ status(error.message); }
+      },700);
     }
     function renderBoards(){
       const p=project(), list=M.allBoards(p), select=q('board');
@@ -529,12 +621,16 @@ const RailEditor = (() => {
       f.fromDevice.onchange=()=>{
         const board=M.boardOf(project(),f.fromBoard.value);
         const device=board?.devices.find(item=>item.id===f.fromDevice.value);
-        fill(f.fromPin,'Клемма',device?M.catalog.devices[device.part].pins.map(pin=>[pin,pin]):[]);
+        const pins=device?M.catalog.devices[device.part].pins:[];
+        fill(f.fromPin,'Клемма',pins.map(pin=>[pin,pin]));
+        if(pins.length)f.fromPin.value=pins[0];
       };
       f.toDevice.onchange=()=>{
         const board=M.boardOf(project(),f.toBoard.value);
         const device=board?.devices.find(item=>item.id===f.toDevice.value);
-        fill(f.toPin,'Клемма',device?M.catalog.devices[device.part].pins.map(pin=>[pin,pin]):[]);
+        const pins=device?M.catalog.devices[device.part].pins:[];
+        fill(f.toPin,'Клемма',pins.map(pin=>[pin,pin]));
+        if(pins.length)f.toPin.value=pins[0];
       };
       fillEnds();
     }
@@ -685,7 +781,7 @@ const RailEditor = (() => {
     }
     function fit() {
       if(mode==='scheme'){
-        const area=schemeLayout(), bounds=canvas.getBoundingClientRect();
+        const area=schemeModel(), bounds=canvas.getBoundingClientRect();
         const k=Math.max(.15,Math.min(1.4,(bounds.width-20)/area.width,(bounds.height-20)/area.height));
         view={x:20,y:20,k};
         drawScheme();
@@ -823,6 +919,7 @@ const RailEditor = (() => {
 
     function render() {
       const p=project(), form=q('project').elements;
+      if(typeof renderProjectTools==='function'){ renderProjectTools(); renderProjectsPanel(); }
       q('title').textContent=p.title;
       form.title.value=p.title;
       form.supply.value=p.supply??'';
@@ -1124,12 +1221,42 @@ const RailEditor = (() => {
     action('scheme').onclick=()=>{
       mode='scheme';addingVia=false;portStart=undefined;pendingCore=undefined;
       canvas.hidden=false;q('hint').hidden=false;q('records').classList.remove('focused');
-      q('hint').textContent='Общая однолинейная схема проекта: щёлкните блок, чтобы открыть щит.';
+      q('hint').textContent='Полная схема проекта: разверните щит, перетащите аппарат или корпус. Двойной щелчок открывает щит.';
       for(const key of ['layout','wiring','diagram','spec']) action(key).setAttribute('aria-pressed','false');
       action('boards').setAttribute('aria-pressed','false');
       action('scheme').setAttribute('aria-pressed','true');
       fit();
     };
+    action('expand-all').onclick=()=>{ collapsedBoards.clear(); if(mode!=='scheme') action('scheme').click(); else fit(); };
+    action('collapse-all').onclick=()=>{ collapsedBoards=new Set(M.allBoards(project()).map(board=>board.id)); if(mode!=='scheme') action('scheme').click(); else fit(); };
+    action('project-check').onclick=()=>{ q('project-panel').open=true; renderProjectTools(); status('Проверка проекта: см. панель «Проект».'); };
+    action('unique-tags').onclick=()=>{
+      const before=M.tagConflicts(project()).length;
+      try{ commit(pr=>M.uniqueTags(pr),before?'Повторные обозначения переименованы.':'Повторных обозначений не было.'); }
+      catch(error){ status(error.message); }
+    };
+    action('jump').onclick=()=>{
+      const value=q('jump').value; if(!value) return;
+      const [boardId,deviceId]=value.split('|');
+      try{
+        let next=project();
+        if(boardId!==next.id) next=M.switchBoard(next,boardId);
+        commit(()=>next,'Открыт щит для выбранного аппарата.');
+        selected=deviceId; mode='layout'; action('layout').click(); fit();
+        q('device').hidden=false;
+      }catch(error){ status(error.message); }
+    };
+    action('save-copy').onclick=()=>{
+      if(!options.projects) return status('Копия сохраняется в локальном режиме.');
+      try{
+        const copy=StudioStore.duplicate(project(),project().title+' (копия)');
+        const entry=StudioStore.save(copy,{});
+        projectId=entry.id;
+        commit(()=>copy,'Создана копия проекта: '+entry.title);
+        renderProjectsPanel(); fit();
+      }catch(error){ status(error.message); }
+    };
+    action('version-list').onclick=()=>{ if(options.history) openHistory(); else status('История версий доступна в локальном режиме и кабинете.'); };
     q('board-form').onsubmit=e=>{
       e.preventDefault();
       const f=e.currentTarget.elements;
@@ -1142,10 +1269,16 @@ const RailEditor = (() => {
       try {
         const link={id:newId(),tag:f.tag.value,from:{board:f.fromBoard.value,device:f.fromDevice.value,pin:f.fromPin.value},
           to:{board:f.toBoard.value,device:f.toDevice.value,pin:f.toPin.value},phases:Number(f.phases.value),
+          role:f.role.value,
+          conditions:{method:f.method.value,ambient:f.ambient.valueAsNumber,
+            grouped:f.grouped.valueAsNumber,insulation:f.insulation.value},
           cable:{mark:f.mark.value,cores:Number(f.cores.value),section:f.section.valueAsNumber,
             material:f.material.value,length:f.namedItem('length').valueAsNumber},calcMode:f.calcMode.value};
         commit(pr=>M.connectBoards(pr,link),'Щиты соединены. Сечение и падение напряжения посчитаны.');
-        f.tag.value='К'+((project().boardLinks||[]).length+1);
+        const used=new Set((project().boardLinks||[]).map(item=>item.tag));
+        let number=used.size+1;
+        while(used.has('К'+number))number++;
+        f.tag.value='К'+number;
       } catch(error) { status(error.message); }
     };
     action('undo').onclick=()=>{history=M.undo(history);status('Действие отменено.');render();};
@@ -1225,6 +1358,17 @@ const RailEditor = (() => {
       } catch(error) { status(error.message); }
       finally { action('pdf').disabled=false; }
     };
+    action('pdf-full').onclick=async()=>{
+      action('pdf-full').disabled=true;
+      try{
+        const fonts=await loadFonts();
+        const format=q('format').value;
+        download('reika-project-'+format+'.pdf',StudioDocs.pdf(project(),
+          {format,routes:routes(),...(fonts?{fonts}:{})}),'application/pdf');
+        status('Комплект PDF на листах '+format+' сформирован: схема, компоновки, журналы, спецификации, расчёты и проверки.');
+      }catch(error){ status(error.message); }
+      finally{ action('pdf-full').disabled=false; }
+    };
     action('svg').onclick=()=>{
       if(mode==='diagram'){
         const result=StudioLine.toSvg(project());
@@ -1280,7 +1424,8 @@ const RailEditor = (() => {
       if(!file) return;
       if(file.size>1048576) return status('Файл проекта слишком большой.');
       try {
-        const next=M.validate(JSON.parse(await file.text()));
+        const raw=await file.text();
+        const next=typeof StudioStore!=='undefined'?StudioStore.unpack(raw):M.validate(JSON.parse(raw));
         if(root.isConnected) {commit(()=>next,'Проект импортирован.');fit();}
       } catch(error) {status(error.message);}
     };
@@ -1314,6 +1459,26 @@ const RailEditor = (() => {
     canvas.addEventListener('wheel',e=>{e.preventDefault();zoomAt(point(e),Math.exp(-Math.max(-160,Math.min(e.deltaY,160))*.002));},{passive:false});
     canvas.onpointerdown=e=>{
       if(!e.isPrimary||e.button!==0) return;
+      // Схема проекта: свернуть щит, перетащить корпус или аппарат.
+      const toggle=e.target.closest('[data-ps-toggle]');
+      if(toggle&&mode==='scheme'){
+        const id=toggle.dataset.psToggle;
+        if(collapsedBoards.has(id))collapsedBoards.delete(id);else collapsedBoards.add(id);
+        fit();return;
+      }
+      const psNode=e.target.closest('[data-ps-node]');
+      if(psNode&&mode==='scheme'){
+        const [boardId,nodeId]=psNode.dataset.psNode.split(':');
+        const board=M.boardOf(project(),boardId);
+        const node=board?StudioLine.layout(board).nodes.find(item=>item.id===nodeId):null;
+        if(node){drag={pointer:e.pointerId,origin:point(e),psNode:node,boardId,start:view,moved:false};selected=nodeId;canvas.setPointerCapture(e.pointerId);return;}
+      }
+      const psBoard=e.target.closest('[data-ps-board]');
+      if(psBoard&&mode==='scheme'){
+        const board=M.boardOf(project(),psBoard.dataset.psBoard);
+        const item=schemeModel().items.find(entry=>entry.board.id===psBoard.dataset.psBoard);
+        if(board&&item){drag={pointer:e.pointerId,origin:point(e),psBoard:board,start:{x:item.x,y:item.y},moved:false};canvas.setPointerCapture(e.pointerId);return;}
+      }
       const boardHit=e.target.closest('[data-board-box]');
       if(boardHit&&mode==='scheme'){
         commit(pr=>M.switchBoard(pr,boardHit.dataset.boardBox),'Открыт щит проекта.');
@@ -1373,7 +1538,12 @@ const RailEditor = (() => {
       if(drag?.pointer!==e.pointerId) return;
       const p=point(e),dx=p.x-drag.origin.x,dy=p.y-drag.origin.y;
       if(Math.hypot(dx,dy)>4) drag.moved=true;
-      if(drag.board&&drag.moved) {
+      if(drag.psBoard&&drag.moved) {
+        const gEl=canvas.querySelector('[data-ps-board="'+drag.psBoard.id+'"]');
+        gEl?.setAttribute('transform',`translate(${Math.round(drag.start.x+dx/view.k)} ${Math.round(drag.start.y+dy/view.k)})`);
+      } else if(drag.psNode&&drag.moved) {
+        drag.delta={x:Math.round(dx/view.k),y:Math.round(dy/view.k)};
+      } else if(drag.board&&drag.moved) {
         const gEl=canvas.querySelector('[data-board-box="'+drag.board.id+'"]');
         gEl?.setAttribute('transform',`translate(${Math.round(drag.start.x+dx/view.k)} ${Math.round(drag.start.y+dy/view.k)})`);
       } else if(drag.line&&drag.moved) {
@@ -1395,6 +1565,28 @@ const RailEditor = (() => {
     canvas.onpointerup=e=>{
       if(drag?.pointer!==e.pointerId) return;
       const current=drag;drag=null;
+      if(current.psBoard){
+        const moved=Math.hypot(point(e).x-current.origin.x,point(e).y-current.origin.y)>4;
+        if(moved){
+          const x=Math.max(0,Math.round(current.start.x+(point(e).x-current.origin.x)/view.k));
+          const y=Math.max(0,Math.round(current.start.y+(point(e).y-current.origin.y)/view.k));
+          commit(pr=>M.setBoardPosition(pr,current.psBoard.id,{x,y}),'Положение щита на схеме сохранено.');
+        } else {
+          commit(pr=>M.switchBoard(pr,current.psBoard.id),'Открыт щит «'+current.psBoard.title+'».');
+          action('layout').click();
+        }
+        return;
+      }
+      if(current.psNode){
+        const delta=current.delta||{x:0,y:0};
+        if(delta.x||delta.y){
+          const board=M.boardOf(project(),current.boardId);
+          const target={x:Math.max(0,Math.round(current.psNode.x+delta.x)),y:Math.max(0,Math.round(current.psNode.y+delta.y))};
+          commit(pr=>M.editBoard(pr,current.boardId,{diagram:{...(board.diagram||{}),[current.psNode.id]:target}}),
+            'Аппарат перемещён на схеме проекта.');
+        } else drawScheme();
+        return;
+      }
       if(current.board){
         if(current.moved){
           const p=point(e), x=Math.max(0,Math.round(current.start.x+(p.x-current.origin.x)/view.k));

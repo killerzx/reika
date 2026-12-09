@@ -1,0 +1,1099 @@
+{
+  "version": 2,
+  "id": "board-1",
+  "designation": "ЩГР-1",
+  "location": "Вводно-распределительное устройство",
+  "position": {
+    "x": 60,
+    "y": 60
+  },
+  "kind": "main",
+  "supply": 400,
+  "title": "Главный щит дома",
+  "enclosure": null,
+  "rows": [
+    18,
+    18,
+    18
+  ],
+  "devices": [
+    {
+      "id": "hq-meter",
+      "part": "seA9MEM3150",
+      "row": 0,
+      "slot": 0,
+      "tag": "PI1",
+      "label": "Acti9 iEM3150"
+    },
+    {
+      "id": "hq-input",
+      "part": "abb2CDS254001R0255",
+      "row": 0,
+      "slot": 5,
+      "tag": "QF0",
+      "label": "S204 4P · B25"
+    },
+    {
+      "id": "hq-rcd",
+      "part": "abb2CSR255140R1404",
+      "row": 0,
+      "slot": 9,
+      "tag": "QD0",
+      "label": "DS201 C40 A30"
+    },
+    {
+      "id": "F1",
+      "part": "abb2CDS252001R0325",
+      "row": 1,
+      "slot": 2,
+      "tag": "QF1",
+      "label": "S202 2P · B32"
+    },
+    {
+      "id": "F2",
+      "part": "abb2CDS252001R0325",
+      "row": 1,
+      "slot": 4,
+      "tag": "QF2",
+      "label": "S202 2P · B32"
+    },
+    {
+      "id": "F3",
+      "part": "abb2CDS252001R0325",
+      "row": 1,
+      "slot": 6,
+      "tag": "QF3",
+      "label": "S202 2P · B32"
+    },
+    {
+      "id": "F4",
+      "part": "abb2CDS252001R0325",
+      "row": 1,
+      "slot": 8,
+      "tag": "QF4",
+      "label": "S202 2P · B32"
+    }
+  ],
+  "links": [
+    {
+      "id": "hw-1",
+      "tag": "W1",
+      "a": {
+        "device": "hq-meter",
+        "pin": "P4"
+      },
+      "b": {
+        "device": "hq-input",
+        "pin": "P1"
+      }
+    },
+    {
+      "id": "hw-2",
+      "tag": "W2",
+      "a": {
+        "device": "hq-input",
+        "pin": "P2"
+      },
+      "b": {
+        "device": "hq-rcd",
+        "pin": "P1"
+      }
+    }
+  ],
+  "lines": [
+    {
+      "id": "hl-1",
+      "consumer": "lighting",
+      "name": "Освещение общего пользования",
+      "power": 600,
+      "voltage": 230,
+      "phases": 1,
+      "length": 22,
+      "cable": {
+        "mark": "ВВГнг(А)-LS",
+        "cores": 3,
+        "section": 1.5
+      },
+      "side": "bottom",
+      "device": "F1",
+      "phase": "L1"
+    },
+    {
+      "id": "hl-2",
+      "consumer": "socket",
+      "name": "Розетки прихожей",
+      "power": 1200,
+      "voltage": 230,
+      "phases": 1,
+      "length": 16,
+      "cable": {
+        "mark": "ВВГнг(А)-LS",
+        "cores": 3,
+        "section": 2.5
+      },
+      "side": "bottom",
+      "device": "F2",
+      "phase": "L2"
+    },
+    {
+      "id": "hl-3",
+      "consumer": "pump",
+      "name": "Насос водоснабжения",
+      "power": 1100,
+      "voltage": 230,
+      "phases": 1,
+      "length": 28,
+      "cable": {
+        "mark": "ВВГнг(А)-LS",
+        "cores": 3,
+        "section": 2.5
+      },
+      "side": "bottom",
+      "device": "F3",
+      "phase": "L3"
+    }
+  ],
+  "inlets": [
+    {
+      "id": "in-hq",
+      "title": "Основной ввод",
+      "role": "main",
+      "side": "top",
+      "x": 120,
+      "y": 54,
+      "system": "TN-C-S",
+      "cable": {
+        "mark": "ВВГнг(А)-LS",
+        "cores": 5,
+        "section": 10
+      },
+      "calcMode": "auto",
+      "connections": [
+        {
+          "core": "L1",
+          "device": "hq-input",
+          "pin": "P1"
+        },
+        {
+          "core": "L2",
+          "device": "hq-input",
+          "pin": "P2"
+        },
+        {
+          "core": "L3",
+          "device": "hq-input",
+          "pin": "P3"
+        },
+        {
+          "core": "N",
+          "device": "hq-input",
+          "pin": "P4"
+        },
+        {
+          "core": "PE",
+          "device": "hq-input",
+          "pin": "P5"
+        }
+      ]
+    }
+  ],
+  "inlet": {
+    "id": "in-hq",
+    "title": "Основной ввод",
+    "role": "main",
+    "side": "top",
+    "x": 120,
+    "y": 54,
+    "system": "TN-C-S",
+    "cable": {
+      "mark": "ВВГнг(А)-LS",
+      "cores": 5,
+      "section": 10
+    },
+    "calcMode": "auto",
+    "connections": [
+      {
+        "core": "L1",
+        "device": "hq-input",
+        "pin": "P1"
+      },
+      {
+        "core": "L2",
+        "device": "hq-input",
+        "pin": "P2"
+      },
+      {
+        "core": "L3",
+        "device": "hq-input",
+        "pin": "P3"
+      },
+      {
+        "core": "N",
+        "device": "hq-input",
+        "pin": "P4"
+      },
+      {
+        "core": "PE",
+        "device": "hq-input",
+        "pin": "P5"
+      }
+    ]
+  },
+  "boards": [
+    {
+      "version": 2,
+      "id": "board-2",
+      "designation": "ЩЭ-1",
+      "location": "Первый этаж, ниша",
+      "position": {
+        "x": 60,
+        "y": 520
+      },
+      "kind": "sub",
+      "supply": 230,
+      "title": "Щит первого этажа",
+      "enclosure": null,
+      "rows": [
+        12,
+        12
+      ],
+      "devices": [
+        {
+          "id": "inp",
+          "part": "abb2CDS252001R0325",
+          "row": 0,
+          "slot": 0,
+          "tag": "F1QF0",
+          "label": "S202 2P · B32"
+        },
+        {
+          "id": "rcd",
+          "part": "abbESB2020N06",
+          "row": 0,
+          "slot": 2,
+          "tag": "F1QD0",
+          "label": "ESB20-20N-06"
+        },
+        {
+          "id": "F1Q1",
+          "part": "abb2CDS251001R0165",
+          "row": 0,
+          "slot": 3,
+          "tag": "F1Q1",
+          "label": "S201 1P · B16"
+        },
+        {
+          "id": "F1Q2",
+          "part": "abb2CDS251001R0105",
+          "row": 0,
+          "slot": 4,
+          "tag": "F1Q2",
+          "label": "S201 1P · B10"
+        },
+        {
+          "id": "F1Q3",
+          "part": "abb2CDS251001R0165",
+          "row": 0,
+          "slot": 5,
+          "tag": "F1Q3",
+          "label": "S201 1P · B16"
+        }
+      ],
+      "links": [
+        {
+          "id": "iw-board-2",
+          "tag": "W1",
+          "a": {
+            "device": "inp",
+            "pin": "P2"
+          },
+          "b": {
+            "device": "rcd",
+            "pin": "P1"
+          }
+        }
+      ],
+      "lines": [
+        {
+          "id": "l-board-2-1",
+          "consumer": "socket",
+          "name": "Розетки гостиной",
+          "power": 1600,
+          "voltage": 230,
+          "phases": 1,
+          "length": 14,
+          "cable": {
+            "mark": "ВВГнг(А)-LS",
+            "cores": 3,
+            "section": 2.5
+          },
+          "side": "bottom",
+          "device": "F1Q1"
+        },
+        {
+          "id": "l-board-2-2",
+          "consumer": "lighting",
+          "name": "Освещение этажа",
+          "power": 500,
+          "voltage": 230,
+          "phases": 1,
+          "length": 22,
+          "cable": {
+            "mark": "ВВГнг(А)-LS",
+            "cores": 3,
+            "section": 1.5
+          },
+          "side": "bottom",
+          "device": "F1Q2"
+        },
+        {
+          "id": "l-board-2-3",
+          "consumer": "boiler",
+          "name": "Электрокотёл",
+          "power": 4000,
+          "voltage": 230,
+          "phases": 1,
+          "length": 9,
+          "cable": {
+            "mark": "ВВГнг(А)-LS",
+            "cores": 3,
+            "section": 4
+          },
+          "side": "bottom",
+          "device": "F1Q3"
+        }
+      ],
+      "inlets": [
+        {
+          "id": "in-board-2",
+          "title": "Основной ввод",
+          "role": "main",
+          "side": "top",
+          "x": 120,
+          "y": 54,
+          "system": "TN-C-S",
+          "cable": {
+            "mark": "ВВГнг(А)-LS",
+            "cores": 3,
+            "section": 6
+          },
+          "calcMode": "auto",
+          "connections": [
+            {
+              "core": "L",
+              "device": "inp",
+              "pin": "P1"
+            },
+            {
+              "core": "N",
+              "device": "inp",
+              "pin": "P2"
+            },
+            {
+              "core": "PE",
+              "device": "inp",
+              "pin": "P3"
+            }
+          ]
+        }
+      ],
+      "inlet": {
+        "id": "in-board-2",
+        "title": "Основной ввод",
+        "role": "main",
+        "side": "top",
+        "x": 120,
+        "y": 54,
+        "system": "TN-C-S",
+        "cable": {
+          "mark": "ВВГнг(А)-LS",
+          "cores": 3,
+          "section": 6
+        },
+        "calcMode": "auto",
+        "connections": [
+          {
+            "core": "L",
+            "device": "inp",
+            "pin": "P1"
+          },
+          {
+            "core": "N",
+            "device": "inp",
+            "pin": "P2"
+          },
+          {
+            "core": "PE",
+            "device": "inp",
+            "pin": "P3"
+          }
+        ]
+      }
+    },
+    {
+      "version": 2,
+      "id": "board-3",
+      "designation": "ЩЭ-2",
+      "location": "Второй этаж, коридор",
+      "position": {
+        "x": 520,
+        "y": 520
+      },
+      "kind": "sub",
+      "supply": 230,
+      "title": "Щит второго этажа",
+      "enclosure": null,
+      "rows": [
+        12,
+        12
+      ],
+      "devices": [
+        {
+          "id": "inp",
+          "part": "abb2CDS252001R0325",
+          "row": 0,
+          "slot": 0,
+          "tag": "F2QF0",
+          "label": "S202 2P · B32"
+        },
+        {
+          "id": "rcd",
+          "part": "abbESB2020N06",
+          "row": 0,
+          "slot": 2,
+          "tag": "F2QD0",
+          "label": "ESB20-20N-06"
+        },
+        {
+          "id": "F2Q1",
+          "part": "abb2CDS251001R0165",
+          "row": 0,
+          "slot": 3,
+          "tag": "F2Q1",
+          "label": "S201 1P · B16"
+        },
+        {
+          "id": "F2Q2",
+          "part": "abb2CDS251001R0105",
+          "row": 0,
+          "slot": 4,
+          "tag": "F2Q2",
+          "label": "S201 1P · B10"
+        },
+        {
+          "id": "F2Q3",
+          "part": "abb2CDS251001R0165",
+          "row": 0,
+          "slot": 5,
+          "tag": "F2Q3",
+          "label": "S201 1P · B16"
+        }
+      ],
+      "links": [
+        {
+          "id": "iw-board-3",
+          "tag": "W1",
+          "a": {
+            "device": "inp",
+            "pin": "P2"
+          },
+          "b": {
+            "device": "rcd",
+            "pin": "P1"
+          }
+        }
+      ],
+      "lines": [
+        {
+          "id": "l-board-3-1",
+          "consumer": "socket",
+          "name": "Розетки спальни",
+          "power": 1200,
+          "voltage": 230,
+          "phases": 1,
+          "length": 12,
+          "cable": {
+            "mark": "ВВГнг(А)-LS",
+            "cores": 3,
+            "section": 2.5
+          },
+          "side": "bottom",
+          "device": "F2Q1"
+        },
+        {
+          "id": "l-board-3-2",
+          "consumer": "waterHeater",
+          "name": "Бойлер",
+          "power": 2000,
+          "voltage": 230,
+          "phases": 1,
+          "length": 8,
+          "cable": {
+            "mark": "ВВГнг(А)-LS",
+            "cores": 3,
+            "section": 2.5
+          },
+          "side": "bottom",
+          "device": "F2Q2"
+        },
+        {
+          "id": "l-board-3-3",
+          "consumer": "washer",
+          "name": "Стиральная машина",
+          "power": 2200,
+          "voltage": 230,
+          "phases": 1,
+          "length": 10,
+          "cable": {
+            "mark": "ВВГнг(А)-LS",
+            "cores": 3,
+            "section": 2.5
+          },
+          "side": "bottom",
+          "device": "F2Q3"
+        }
+      ],
+      "inlets": [
+        {
+          "id": "in-board-3",
+          "title": "Основной ввод",
+          "role": "main",
+          "side": "top",
+          "x": 120,
+          "y": 54,
+          "system": "TN-C-S",
+          "cable": {
+            "mark": "ВВГнг(А)-LS",
+            "cores": 3,
+            "section": 6
+          },
+          "calcMode": "auto",
+          "connections": [
+            {
+              "core": "L",
+              "device": "inp",
+              "pin": "P1"
+            },
+            {
+              "core": "N",
+              "device": "inp",
+              "pin": "P2"
+            },
+            {
+              "core": "PE",
+              "device": "inp",
+              "pin": "P3"
+            }
+          ]
+        }
+      ],
+      "inlet": {
+        "id": "in-board-3",
+        "title": "Основной ввод",
+        "role": "main",
+        "side": "top",
+        "x": 120,
+        "y": 54,
+        "system": "TN-C-S",
+        "cable": {
+          "mark": "ВВГнг(А)-LS",
+          "cores": 3,
+          "section": 6
+        },
+        "calcMode": "auto",
+        "connections": [
+          {
+            "core": "L",
+            "device": "inp",
+            "pin": "P1"
+          },
+          {
+            "core": "N",
+            "device": "inp",
+            "pin": "P2"
+          },
+          {
+            "core": "PE",
+            "device": "inp",
+            "pin": "P3"
+          }
+        ]
+      }
+    },
+    {
+      "version": 2,
+      "id": "board-4",
+      "designation": "ЩГ-1",
+      "location": "Гараж, у ворот",
+      "position": {
+        "x": 980,
+        "y": 520
+      },
+      "kind": "sub",
+      "supply": 230,
+      "title": "Гаражный щит",
+      "enclosure": null,
+      "rows": [
+        12,
+        12
+      ],
+      "devices": [
+        {
+          "id": "inp",
+          "part": "abb2CDS252001R0325",
+          "row": 0,
+          "slot": 0,
+          "tag": "GQF0",
+          "label": "S202 2P · B32"
+        },
+        {
+          "id": "rcd",
+          "part": "abbESB2020N06",
+          "row": 0,
+          "slot": 2,
+          "tag": "GQD0",
+          "label": "ESB20-20N-06"
+        },
+        {
+          "id": "GQ1",
+          "part": "abb2CDS251001R0165",
+          "row": 0,
+          "slot": 3,
+          "tag": "GQ1",
+          "label": "S201 1P · B16"
+        },
+        {
+          "id": "GQ2",
+          "part": "abb2CDS251001R0105",
+          "row": 0,
+          "slot": 4,
+          "tag": "GQ2",
+          "label": "S201 1P · B10"
+        },
+        {
+          "id": "GQ3",
+          "part": "abb2CDS251001R0165",
+          "row": 0,
+          "slot": 5,
+          "tag": "GQ3",
+          "label": "S201 1P · B16"
+        }
+      ],
+      "links": [
+        {
+          "id": "iw-board-4",
+          "tag": "W1",
+          "a": {
+            "device": "inp",
+            "pin": "P2"
+          },
+          "b": {
+            "device": "rcd",
+            "pin": "P1"
+          }
+        }
+      ],
+      "lines": [
+        {
+          "id": "l-board-4-1",
+          "consumer": "socket",
+          "name": "Розетки гаража",
+          "power": 1800,
+          "voltage": 230,
+          "phases": 1,
+          "length": 15,
+          "cable": {
+            "mark": "ВВГнг(А)-LS",
+            "cores": 3,
+            "section": 2.5
+          },
+          "side": "bottom",
+          "device": "GQ1"
+        },
+        {
+          "id": "l-board-4-2",
+          "consumer": "motor",
+          "name": "Сварочный аппарат",
+          "power": 3500,
+          "voltage": 230,
+          "phases": 1,
+          "length": 12,
+          "cable": {
+            "mark": "ВВГнг(А)-LS",
+            "cores": 3,
+            "section": 4
+          },
+          "side": "bottom",
+          "device": "GQ2"
+        }
+      ],
+      "inlets": [
+        {
+          "id": "in-board-4",
+          "title": "Основной ввод",
+          "role": "main",
+          "side": "top",
+          "x": 120,
+          "y": 54,
+          "system": "TN-C-S",
+          "cable": {
+            "mark": "ВВГнг(А)-LS",
+            "cores": 3,
+            "section": 6
+          },
+          "calcMode": "auto",
+          "connections": [
+            {
+              "core": "L",
+              "device": "inp",
+              "pin": "P1"
+            },
+            {
+              "core": "N",
+              "device": "inp",
+              "pin": "P2"
+            },
+            {
+              "core": "PE",
+              "device": "inp",
+              "pin": "P3"
+            }
+          ]
+        }
+      ],
+      "inlet": {
+        "id": "in-board-4",
+        "title": "Основной ввод",
+        "role": "main",
+        "side": "top",
+        "x": 120,
+        "y": 54,
+        "system": "TN-C-S",
+        "cable": {
+          "mark": "ВВГнг(А)-LS",
+          "cores": 3,
+          "section": 6
+        },
+        "calcMode": "auto",
+        "connections": [
+          {
+            "core": "L",
+            "device": "inp",
+            "pin": "P1"
+          },
+          {
+            "core": "N",
+            "device": "inp",
+            "pin": "P2"
+          },
+          {
+            "core": "PE",
+            "device": "inp",
+            "pin": "P3"
+          }
+        ]
+      }
+    },
+    {
+      "version": 2,
+      "id": "board-5",
+      "designation": "ЩБ-1",
+      "location": "Баня, тамбур",
+      "position": {
+        "x": 60,
+        "y": 980
+      },
+      "kind": "sub",
+      "supply": 230,
+      "title": "Щит бани",
+      "enclosure": null,
+      "rows": [
+        12,
+        12
+      ],
+      "devices": [
+        {
+          "id": "inp",
+          "part": "abb2CDS252001R0325",
+          "row": 0,
+          "slot": 0,
+          "tag": "BQF0",
+          "label": "S202 2P · B32"
+        },
+        {
+          "id": "rcd",
+          "part": "abbESB2020N06",
+          "row": 0,
+          "slot": 2,
+          "tag": "BQD0",
+          "label": "ESB20-20N-06"
+        },
+        {
+          "id": "BQ1",
+          "part": "abb2CDS251001R0165",
+          "row": 0,
+          "slot": 3,
+          "tag": "BQ1",
+          "label": "S201 1P · B16"
+        },
+        {
+          "id": "BQ2",
+          "part": "abb2CDS251001R0105",
+          "row": 0,
+          "slot": 4,
+          "tag": "BQ2",
+          "label": "S201 1P · B10"
+        },
+        {
+          "id": "BQ3",
+          "part": "abb2CDS251001R0165",
+          "row": 0,
+          "slot": 5,
+          "tag": "BQ3",
+          "label": "S201 1P · B16"
+        }
+      ],
+      "links": [
+        {
+          "id": "iw-board-5",
+          "tag": "W1",
+          "a": {
+            "device": "inp",
+            "pin": "P2"
+          },
+          "b": {
+            "device": "rcd",
+            "pin": "P1"
+          }
+        }
+      ],
+      "lines": [
+        {
+          "id": "l-board-5-1",
+          "consumer": "waterHeater",
+          "name": "Водонагреватель бани",
+          "power": 3000,
+          "voltage": 230,
+          "phases": 1,
+          "length": 11,
+          "cable": {
+            "mark": "ВВГнг(А)-LS",
+            "cores": 3,
+            "section": 4
+          },
+          "side": "bottom",
+          "device": "BQ1"
+        },
+        {
+          "id": "l-board-5-2",
+          "consumer": "lighting",
+          "name": "Освещение бани",
+          "power": 400,
+          "voltage": 230,
+          "phases": 1,
+          "length": 18,
+          "cable": {
+            "mark": "ВВГнг(А)-LS",
+            "cores": 3,
+            "section": 1.5
+          },
+          "side": "bottom",
+          "device": "BQ2"
+        }
+      ],
+      "inlets": [
+        {
+          "id": "in-board-5",
+          "title": "Основной ввод",
+          "role": "main",
+          "side": "top",
+          "x": 120,
+          "y": 54,
+          "system": "TN-C-S",
+          "cable": {
+            "mark": "ВВГнг(А)-LS",
+            "cores": 3,
+            "section": 6
+          },
+          "calcMode": "auto",
+          "connections": [
+            {
+              "core": "L",
+              "device": "inp",
+              "pin": "P1"
+            },
+            {
+              "core": "N",
+              "device": "inp",
+              "pin": "P2"
+            },
+            {
+              "core": "PE",
+              "device": "inp",
+              "pin": "P3"
+            }
+          ]
+        }
+      ],
+      "inlet": {
+        "id": "in-board-5",
+        "title": "Основной ввод",
+        "role": "main",
+        "side": "top",
+        "x": 120,
+        "y": 54,
+        "system": "TN-C-S",
+        "cable": {
+          "mark": "ВВГнг(А)-LS",
+          "cores": 3,
+          "section": 6
+        },
+        "calcMode": "auto",
+        "connections": [
+          {
+            "core": "L",
+            "device": "inp",
+            "pin": "P1"
+          },
+          {
+            "core": "N",
+            "device": "inp",
+            "pin": "P2"
+          },
+          {
+            "core": "PE",
+            "device": "inp",
+            "pin": "P3"
+          }
+        ]
+      }
+    }
+  ],
+  "boardLinks": [
+    {
+      "id": "bl-2",
+      "tag": "К1",
+      "from": {
+        "board": "board-1",
+        "device": "F1",
+        "pin": "P2"
+      },
+      "to": {
+        "board": "board-2",
+        "device": "inp",
+        "pin": "P1"
+      },
+      "phases": 1,
+      "role": "main",
+      "kind": "cable",
+      "cable": {
+        "mark": "ВВГнг(А)-LS",
+        "cores": 3,
+        "section": 6,
+        "material": "copper",
+        "length": 24
+      },
+      "conditions": {
+        "method": "B1",
+        "ambient": 30,
+        "grouped": 1,
+        "insulation": "pvc"
+      },
+      "calcMode": "auto"
+    },
+    {
+      "id": "bl-3",
+      "tag": "К2",
+      "from": {
+        "board": "board-1",
+        "device": "F2",
+        "pin": "P2"
+      },
+      "to": {
+        "board": "board-3",
+        "device": "inp",
+        "pin": "P1"
+      },
+      "phases": 1,
+      "role": "reserve",
+      "kind": "cable",
+      "cable": {
+        "mark": "ВВГнг(А)-LS",
+        "cores": 3,
+        "section": 6,
+        "material": "copper",
+        "length": 32
+      },
+      "conditions": {
+        "method": "B1",
+        "ambient": 30,
+        "grouped": 1,
+        "insulation": "pvc"
+      },
+      "calcMode": "auto"
+    },
+    {
+      "id": "bl-4",
+      "tag": "К3",
+      "from": {
+        "board": "board-1",
+        "device": "F3",
+        "pin": "P2"
+      },
+      "to": {
+        "board": "board-4",
+        "device": "inp",
+        "pin": "P1"
+      },
+      "phases": 1,
+      "role": "main",
+      "kind": "cable",
+      "cable": {
+        "mark": "ВВГнг(А)-LS",
+        "cores": 3,
+        "section": 4,
+        "material": "copper",
+        "length": 18
+      },
+      "conditions": {
+        "method": "B2",
+        "ambient": 25,
+        "grouped": 0.9,
+        "insulation": "pvc"
+      },
+      "calcMode": "auto"
+    },
+    {
+      "id": "bl-5",
+      "tag": "К4",
+      "from": {
+        "board": "board-1",
+        "device": "F4",
+        "pin": "P2"
+      },
+      "to": {
+        "board": "board-5",
+        "device": "inp",
+        "pin": "P1"
+      },
+      "phases": 1,
+      "role": "main",
+      "kind": "cable",
+      "cable": {
+        "mark": "ВВГнг(А)-LS",
+        "cores": 3,
+        "section": 4,
+        "material": "copper",
+        "length": 46
+      },
+      "conditions": {
+        "method": "D2",
+        "ambient": 20,
+        "grouped": 1,
+        "insulation": "pvc"
+      },
+      "calcMode": "auto"
+    }
+  ],
+  "activeBoard": "board-1"
+}

@@ -216,20 +216,24 @@ async function showPage() {
         {notice:'Демонстрационный проект «'+demo.title+'». Правки не сохраняются.'});
     }
     if(route==='local'){
-      let project=Studio.demo();
+      let project=Studio.demo(), projectId;
       try{
         // ?new=1 — новый пустой проект с вводом питания, без сохранённых данных.
         if(new URLSearchParams(location.search).has('new')){
           project=Studio.validate({...Studio.empty('Новый щит'),supply:230});
         } else {
-          const saved=localStorage.getItem(localKey)||localStorage.getItem('railplan-project-v1');
-          if(saved)project=Studio.validate(JSON.parse(saved));
+          const stored=StudioStore.load();
+          if(stored){ project=stored; projectId=StudioStore.lastId(); }
+          else {
+            const saved=localStorage.getItem(localKey)||localStorage.getItem('railplan-project-v1');
+            if(saved)project=Studio.validate(JSON.parse(saved));
+          }
         }
       }catch{}
       return showEditor(project,async data=>{
         pushLocalHistory(data);
         localStorage.setItem(localKey,JSON.stringify(data));
-      },false,{history:localHistory});
+      },false,{history:localHistory,projects:StudioStore,autosave:true,projectId});
     }
     if(route==='catalog')return catalogPage();
     if(route==='docs'){page.innerHTML=docs;return;}

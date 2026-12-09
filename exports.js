@@ -629,10 +629,15 @@ const StudioExports = (() => {
     }
     const fontDict='/F1 '+resources.regular+' 0 R /F2 '+resources.bold+' 0 R';
     const kids=pages.map((page,index)=>{
-      page.label(paper.width-paper.margin-30,paper.height-26,8,(index+1)+' / '+pages.length);
-      const content=page.commands.join('\n')+'\n';
+      // Номер листа — в верхнем поле, чтобы не попадать в основную надпись.
+      page.label(paper.width-paper.margin-30,10,8,(index+1)+' / '+pages.length);
+      const size=page.size||paper;
+      // Лист больше A4: содержимое рисуется в координатах A4 и масштабируется целиком.
+      const scaled=size.width!==paper.width||size.height!==paper.height;
+      const sx=pdfNumber(size.width/paper.width), sy=pdfNumber(size.height/paper.height);
+      const content=(scaled?'q\n'+sx+' 0 0 '+sy+' 0 0 cm\n':'')+page.commands.join('\n')+'\n'+(scaled?'Q\n':'');
       const stream=add('<< /Length '+content.length+' >>\nstream\n'+content+'endstream');
-      return add('<< /Type /Page /Parent '+pageTree+' 0 R /MediaBox [0 0 '+paper.width+' '+paper.height+
+      return add('<< /Type /Page /Parent '+pageTree+' 0 R /MediaBox [0 0 '+pdfNumber(size.width)+' '+pdfNumber(size.height)+
         '] /Resources << /Font << '+fontDict+' >> >> /Contents '+stream+' 0 R >>');
     });
     objects[pageTree-1]='<< /Type /Pages /Count '+kids.length+' /Kids ['+kids.map(id=>id+' 0 R').join(' ')+'] >>';
@@ -676,7 +681,8 @@ const StudioExports = (() => {
     ],fonts);
   }
 
-  return {xlsx,dxf,pdf};
+  return {xlsx,dxf,pdf,
+    internals:{writePdf,pdfPage,reportPages,wrap,parseFont,paper,status,drawingPage,panelDrawing,collisionStatus,drawingLabels}};
 })();
 
 if (typeof module !== 'undefined') module.exports = StudioExports;
