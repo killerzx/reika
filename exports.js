@@ -41,6 +41,8 @@ const StudioExports = (() => {
       ['Проект',p.title],['Статус',status],
       ['Корпус',enclosure ? [enclosure.brand,enclosure.name,enclosure.sku].filter(Boolean).join(' · ') : 'Пользовательские рейки'],
       ['Источник данных корпуса',enclosure?.source||''],['Рейки, число мест',p.rows.join(' / ')],
+      ['Сеть',p.supply===undefined?'Не указана':(M.supplyNames[p.supply]||p.supply)],
+      ['Фазы',M.phaseSummary(p).map(item=>item.label+' — аппаратов '+item.devices+', проводников '+item.links).join('; ')],
       ['Аппаратов',p.devices.length],['Соединений',p.links.length],
       ['Проверка наложений',checkStatus],
       ['Порты', 'Обозначения условные. Сверьте клеммы с паспортом конкретного артикула.']];
@@ -48,12 +50,12 @@ const StudioExports = (() => {
       ...M.bom(p).map(part=>[part.tags.join(', '),part.name,part.brand,part.sku,part.width,part.quantity,part.widthMm,part.rating,
         part.status==='template'?'Условный шаблон':part.status==='rounded'?'Посадочное место округлено':'Данные производителя',part.source])];
     const colors={blue:'Синий',red:'Красный',green:'Зелёный',gray:'Серый',orange:'Оранжевый',purple:'Фиолетовый'};
-    const wires = [['Маркировка','Откуда','Куда','Цвет проекта','Трасса','Длина в единицах эскиза','Пересечения корпусов','Наложения трасс','Статус','Проверка наложений','Сечение, мм²'],
+    const wires = [['Маркировка','Откуда','Куда','Фаза','Цвет проекта','Трасса','Длина в единицах эскиза','Пересечения корпусов','Наложения трасс','Статус','Проверка наложений','Сечение, мм²'],
       ...p.links.map(link=>{
         const route=paths.get(link.id);
         const mode=link.via?.length ? 'Ручной эскиз маршрута' : 'Автоматический эскиз маршрута';
         const routeMode=route?.points?.length>1 ? mode : 'Маршрут не приложен';
-        return [link.tag,end(link.a),end(link.b),colors[link.color||'blue'],routeMode,route?.length,
+        return [link.tag,end(link.a),end(link.b),link.phase||'',colors[link.color||'blue'],routeMode,route?.length,
           route?.crosses?.join(', '),route?.collides?.join(', ')||'',
           'Эскизная запись: клеммы условные, сечение и фактическая длина не рассчитаны.',checkStatus,link.section];
       })];
@@ -67,7 +69,7 @@ const StudioExports = (() => {
     return [
       {name:'Проект', widths:[29,74], rows:projectRows},
       {name:'Спецификация', widths:[23,32,22,22,13,12,24,32,28,58], rows:bom},
-      {name:'Журнал соединений', widths:[19,24,24,21,33,29,30,30,60,30], rows:wires},
+      {name:'Журнал соединений', widths:[19,24,24,11,21,33,29,30,30,60,30], rows:wires},
       {name:'Монтажные позиции', widths:[20,36,23,12,18,18,19], rows:mounting},
       {name:'Клеммы', widths:[14,32,9,28,40,14,14,34], rows:terminals},
     ];

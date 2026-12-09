@@ -40,11 +40,12 @@ const RailEditor = (() => {
       <button data-act="fit">Вписать</button><button data-act="animate" hidden>Показать сборку</button></div>
       <svg class="canvas" data-svg role="group" aria-label="Графический холст"></svg><p class="fine canvas-note" data-hint>Перетащите аппарат на рейку. Пустая область перемещает холст. Масштаб — колесом или кнопками.</p></section>
       <aside class="editor-side inspector"><h2>Свойства</h2><form data-project>
-      <label>Сеть<select name="supply"><option value="">Укажите сеть</option><option value="220">Однофазная · 220 В</option><option value="380">Трёхфазная · 380 В</option></select></label><label>Название<input name="title" maxlength="80" required></label><label>Корпус<select name="enclosure"><option value="">Пользовательские рейки</option></select></label>
+      <label>Сеть<select name="supply"><option value="">Укажите сеть</option><option value="230">Однофазная · 230 В</option><option value="400">Трёхфазная · 400 В</option></select></label><label>Название<input name="title" maxlength="80" required></label><label>Корпус<select name="enclosure"><option value="">Пользовательские рейки</option></select></label>
       <label>Мест по рейкам<input name="rows" maxlength="60" required></label><button>Применить</button></form>
       <form data-device hidden><h3 data-device-name></h3><label>Маркировка<input name="tag" maxlength="24" required></label>
       <label>Название<input name="label" maxlength="80" required></label><div class="pair"><label>Рейка<input name="row" type="number" min="1" max="12" required></label>
-      <label>Место<input name="slot" type="number" min="1" max="36" required></label></div><button>Применить</button><button type="button" data-act="remove">Удалить аппарат</button></form>
+      <label>Место<input name="slot" type="number" min="1" max="36" required></label></div>
+      <label>Фаза<select name="phase"><option value="">Не указана</option><option value="L">L (однофазная)</option><option value="L1">L1</option><option value="L2">L2</option><option value="L3">L3</option><option value="N">N</option><option value="PE">PE</option></select></label><button>Применить</button><button type="button" data-act="remove">Удалить аппарат</button></form>
       <details data-passport hidden><summary>Паспортная карта клемм</summary>
       <p class="fine">Поля заполняются по документу производителя. Пустые поля остаются условными.</p>
       <div class="table-wrap passport" data-passport-body></div></details>
@@ -357,7 +358,7 @@ const RailEditor = (() => {
       if(d) {
         const part=M.catalog.devices[d.part];
         q('device-name').textContent=[part.brand,part.sku].filter(Boolean).join(' ')||part.name;
-        for(const [name,value] of Object.entries({tag:d.tag,label:d.label,row:d.row+1,slot:d.slot+1})) df.elements[name].value=value;
+        for(const [name,value] of Object.entries({tag:d.tag,label:d.label,row:d.row+1,slot:d.slot+1,phase:d.phase??''})) df.elements[name].value=value;
       }
       renderPassport(d);
       const ports = p.devices.flatMap(d=>M.catalog.devices[d.part].pins.map(pin=>[JSON.stringify({device:d.id,pin}),d.tag+' · '+pin]));
@@ -383,6 +384,11 @@ const RailEditor = (() => {
         for(const [key,label] of Object.entries({blue:'Синий',red:'Красный',green:'Зелёный',gray:'Серый',orange:'Оранжевый',purple:'Фиолетовый'}))color.add(new Option(label,key));
         color.value=link.color||'blue';
         color.onchange=()=>commit(p=>M.editLink(p,link.id,{color:color.value}));
+        const phase=html('select');
+        phase.setAttribute('aria-label','Фаза проводника '+link.tag);
+        for(const value of ['','L','L1','L2','L3','N','PE']) phase.add(new Option(value||'Фаза —',value));
+        phase.value=link.phase||'';
+        phase.onchange=()=>commit(p=>M.editLink(p,link.id,{phase:phase.value||undefined}));
         const route=routeById.get(link.id);
         const manual=html('button',link.via?.length?'Добавить точку':'Ручная трасса');
         manual.onclick=()=>beginRoute(link.id);
@@ -400,14 +406,17 @@ const RailEditor = (() => {
         };
         row.append(input,html('span',describeEndpoint(link.a)+' ↔ '+describeEndpoint(link.b)+
           (route.crosses.length?' · пересечение корпусов: '+route.crosses.join(', '):'')+
-          (route.collides.length?' · наложение трасс: '+route.collides.join(', '):'')),color,section,manual,reset,del);
+          (route.collides.length?' · наложение трасс: '+route.collides.join(', '):'')),phase,color,section,manual,reset,del);
         return row;
       }));
       if(!p.links.length) q('links').append(html('p','Соединений пока нет.','fine'));
       const check=R.inspect(p, routes());
       q('wire-check').textContent=R.checkText(check.check);
       q('check').replaceChildren(...check.rows.map((r,i)=>html('p',`Рейка ${i+1}: ${r.used}/${r.size} мест, резерв ${r.free}.`,'fine')),
-        html('p',`Трассы с пересечением корпусов: ${check.interference.length}. Проводов с найденными наложениями: ${check.collisions.length}. ${R.checkText(check.check)}. Условных соединений: ${check.schematicPins}.`,'fine'));
+        html('p',`Трассы с пересечением корпусов: ${check.interference.length}. Проводов с найденными наложениями: ${check.collisions.length}. ${R.checkText(check.check)}. Условных соединений: ${check.schematicPins}.`,'fine'),
+        html('p',p.supply===undefined?'Сеть не указана: проверка фаз не выполняется.':'Сеть: '+(M.supplyNames[p.supply]||p.supply),'fine'),
+        html('p','Фазы: '+M.phaseSummary(p).filter(item=>item.phase).map(item=>item.label+' — аппаратов '+item.devices+', проводников '+item.links).join('; '),'fine'),
+        ...M.phaseWarnings(p).map(message=>html('p','⚠ '+message,'fine')));
       draw();
     }
 
@@ -465,7 +474,8 @@ const RailEditor = (() => {
     q('device').onsubmit=e=>{
       e.preventDefault();
       const f=e.currentTarget.elements;
-      commit(p=>M.editDevice(p,selected,{tag:f.tag.value,label:f.label.value,row:Number(f.row.value)-1,slot:Number(f.slot.value)-1}));
+      commit(p=>M.editDevice(p,selected,{tag:f.tag.value,label:f.label.value,row:Number(f.row.value)-1,slot:Number(f.slot.value)-1,
+        phase:f.phase.value||undefined}));
     };
     q('link').onsubmit=e=>{
       e.preventDefault();
@@ -526,8 +536,8 @@ const RailEditor = (() => {
       const endpoint=({device,pin})=>tags.get(device)+' · '+pin;
       const report=routes();
       const status=R.checkText(report.check);
-      download('reika-wires.csv',csv([['Маркировка','Откуда','Куда','Найденные наложения','Статус проверки','Сечение, мм²'],
-        ...(report.length?report.map(l=>[l.tag,endpoint(l.a),endpoint(l.b),l.collides.join(', '),status,l.section??'']):[['','','','',status]])]),'text/csv;charset=utf-8');
+      download('reika-wires.csv',csv([['Маркировка','Откуда','Куда','Фаза','Найденные наложения','Статус проверки','Сечение, мм²'],
+        ...(report.length?report.map(l=>[l.tag,endpoint(l.a),endpoint(l.b),l.phase??'',l.collides.join(', '),status,l.section??'']):[['','','','',status]])]),'text/csv;charset=utf-8');
     };
     action('print').onclick=()=>window.print();
     action('pdf').onclick=async()=>{

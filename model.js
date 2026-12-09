@@ -3,6 +3,12 @@
 const Studio = (() => {
   const catalog = typeof module === 'undefined' ? StudioCatalog : require('./catalog.js');
   const limits = {rows:12, slots:36, links:2000};
+  const phases = Object.freeze(['L1','L2','L3','N','PE']);
+  const supplyNames = Object.freeze({230:'Однофазная · 230 В',400:'Трёхфазная · 400 В'});
+  // Старые файлы хранят 220 и 380 В. При загрузке значение приводится к номиналу 230/400 В.
+  const supplyAlias = Object.freeze({220:230,230:230,380:400,400:400});
+  const supplyPhases = Object.freeze({230:Object.freeze(['L','L1','N','PE']),400:Object.freeze(['L1','L2','L3','N','PE'])});
+  const allPhases = Object.freeze(['L','L1','L2','L3','N','PE']);
   const wireColors = Object.freeze({blue:'#2879cd',red:'#ca3f52',green:'#218165',gray:'#596875',orange:'#bf6b20',purple:'#815ac2'});
   const geometry = {left:100, top:125, pitch:24, stride:103, height:62};
   const own = (obj,key) => typeof key === 'string' && Object.hasOwn(obj,key);
@@ -24,8 +30,9 @@ const Studio = (() => {
     const ids = new Set(), tags = new Set();
     return devices.map(device => {
       if (!device) throw Error('Некорректный аппарат.');
-      const {id,part,row,slot,tag,label} = device;
+      const {id,part,row,slot,tag,label,phase} = device;
       if (!text(id,80) || ids.has(id) || !own(catalog.devices,part)) throw Error('Неизвестный аппарат или повторный ID.');
+      if (phase !== undefined && !allPhases.includes(phase)) throw Error('Фаза аппарата: L1, L2, L3, N или PE.');
       if (!text(tag,24) || tags.has(tag.trim()) || !text(label,80)) throw Error('Проверьте название и уникальность маркировки аппарата.');
       const width = catalog.devices[part].width;
       if (!Number.isInteger(row) || !Number.isInteger(slot) || row < 0 || slot < 0 ||
@@ -37,7 +44,8 @@ const Studio = (() => {
       const terminals = terminalsOf(device, catalog.devices[part]);
       ids.add(id);
       tags.add(tag.trim());
-      return {id,part,row,slot,tag:tag.trim(),label:label.trim(),...(terminals===undefined?{}:{terminals})};
+      return {id,part,row,slot,tag:tag.trim(),label:label.trim(),...(phase===undefined?{}:{phase}),
+        ...(terminals===undefined?{}:{terminals})};
     });
   }
 
@@ -111,13 +119,14 @@ const Studio = (() => {
       pairs.add(pair);
       ids.add(link.id);
       tags.add(link.tag.trim());
-      const {color,via,section}=link;
+      const {color,via,section,phase}=link;
+      if(phase!==undefined&&!allPhases.includes(phase)) throw Error('Фаза проводника: L1, L2, L3, N или PE.');
       if(section!==undefined&&(!Number.isFinite(section)||section<0.14||section>300)) throw Error('Сечение должно быть от 0,14 до 300 мм².');
       if(color!==undefined&&!own(wireColors,color)) throw Error('Неизвестный цвет провода.');
       if(via!==undefined&&(!Array.isArray(via)||via.length>16||via.some(pt=>!pt||
           ![pt.x,pt.y].every(n=>Number.isFinite(n)&&n>=0&&n<=1600)))) throw Error('Некорректные точки трассы.');
       return {id:link.id,tag:link.tag.trim(),a,b,...(section===undefined?{}:{section}),...(color===undefined?{}:{color}),
-        ...(via===undefined?{}:{via:via.map(({x,y})=>({x,y}))})};
+        ...(phase===undefined?{}:{phase}),...(via===undefined?{}:{via:via.map(({x,y})=>({x,y}))})};
     });
   }
 
@@ -129,9 +138,59 @@ const Studio = (() => {
       project = {...input,version:2,enclosure:null,links:[],devices:input.devices.map((d,i) => ({...d,part:d?.kind,tag:'Q'+(i+1)}))};
     }
     if (!text(project.title,80)) throw Error('Укажите название проекта до 80 символов.');
-    const rows = rowsOf(project), devices = devicesOf(project.devices,rows);
-    if(project.supply!==undefined&&![220,380].includes(project.supply)) throw Error('Выберите сеть 220 или 380 В.');
-    return {version:2,...(project.supply===undefined?{}:{supply:project.supply}),title:project.title.trim(),enclosure:project.enclosure,rows,devices,links:linksOf(project.links,devices)};
+    const rows = rowsOf(project), devices = devicesOf(project.devices,rows), links = linksOf(project.links,devices);
+    let supply;
+    if (project.supply !== undefined && project.supply !== null && project.supply !== '') {
+      if (typeof project.supply !== 'number' || !Object.hasOwn(supplyAlias, String(project.supply))) {
+        throw Error('Сеть: однофазная 220/230 В или трёхфазная 380/400 В.');
+      }
+      supply = supplyAlias[project.supply];
+    }
+    // Фазное обозначение проверяется вместе с выбранной сетью: L2 и L3 недопустимы в однофазной сети.
+    const allowed = supply === undefined ? allPhases : supplyPhases[supply];
+    for (const item of [...devices, ...links]) {
+      if (item.phase !== undefined && !allowed.includes(item.phase)) {
+        throw Error('Фаза «' + item.phase + '» не подходит к сети ' + supplyNames[supply] + '.');
+      }
+    }
+    return {version:2,...(supply===undefined?{}:{supply}),title:project.title.trim(),enclosure:project.enclosure,rows,devices,links};
+  }
+
+  // Сводка по фазам: сколько аппаратов и проводников отнесено к каждой фазе.
+  function phaseSummary(p) {
+    // Показываем все фазы выбранной сети, даже если к ним пока ничего не отнесено.
+    const order = [...(p.supply === undefined ? allPhases : supplyPhases[p.supply]), undefined];
+    return order.map(phase => ({
+        phase: phase ?? '',
+        label: phase ?? 'Не указана',
+        devices: p.devices.filter(d=>d.phase===phase).length,
+        links: p.links.filter(l=>l.phase===phase).length,
+      }));
+  }
+
+  // Мягкие предупреждения о соединениях. Это не нормативный расчёт электрической безопасности.
+  function phaseWarnings(p) {
+    const messages = [], byId = new Map(p.devices.map(d=>[d.id,d]));
+    const linePhases = new Set(['L','L1','L2','L3']);
+    for (const link of p.links) {
+      const a = byId.get(link.a.device), b = byId.get(link.b.device);
+      if (!a || !b) continue;
+      if (link.phase && a.phase && link.phase !== a.phase) {
+        messages.push('Провод '+link.tag+': фаза '+link.phase+' не совпадает с фазой '+a.tag+'.');
+      }
+      if (link.phase && b.phase && link.phase !== b.phase) {
+        messages.push('Провод '+link.tag+': фаза '+link.phase+' не совпадает с фазой '+b.tag+'.');
+      }
+      if (!link.phase && a.phase && b.phase && a.phase !== b.phase) {
+        messages.push('Провод '+link.tag+': соединяет '+a.phase+' и '+b.phase+', проводник не указан.');
+      }
+    }
+    if (p.supply === 400) {
+      const used = new Set(p.devices.map(d=>d.phase).filter(phase=>linePhases.has(phase)));
+      if (used.size === 0) messages.push('Трёхфазная сеть: фазы аппаратов не указаны.');
+      else if (used.size === 1) messages.push('Трёхфазная сеть: все аппараты на фазе '+[...used][0]+', нагрузка распределена неравномерно.');
+    }
+    return messages;
   }
 
   function numberTag(prefix, items) {
@@ -279,7 +338,8 @@ const Studio = (() => {
     ];
   }
 
-  return {catalog,geometry,wireColors,empty,validate,add,move,editDevice,remove,connect,disconnect,renameLink,editLink,bom,
-    diagram,history,record,undo,redo,zoom,snap,railTarget,csvCell,demo,demos,terminals,terminalRows,setTerminal};
+  return {catalog,geometry,wireColors,phases,supplyNames,empty,validate,add,move,editDevice,remove,connect,disconnect,renameLink,editLink,bom,
+    diagram,history,record,undo,redo,zoom,snap,railTarget,csvCell,demo,demos,terminals,terminalRows,setTerminal,
+    phaseSummary,phaseWarnings};
 })();
 if (typeof module !== 'undefined') module.exports = Studio;

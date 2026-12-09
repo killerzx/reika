@@ -54,7 +54,7 @@ const docs=`<article class="prose"><p class="eyebrow">Документация</
 const pricing=`<section class="marketing"><p class="eyebrow">Тарифы</p><h1>Доступ к текущей версии</h1>
 <div class="features"><article><h3>Демо</h3><p>Бесплатно, без аккаунта. Пример щита, редактор, экспорт JSON и CSV.</p><a href="#demo">Попробовать →</a></article>
 <article><h3>Локально</h3><p>Бесплатно. Данные в браузере и перенос через JSON.</p><a href="#local">Начать →</a></article>
-<article><h3>Тестовая версия</h3><p>Редактор и экспорт доступны в браузере. Для переноса проекта скачайте JSON.</p><a href="#local">Открыть редактор →</a></article></div>
+<article><h3>Свой сервер</h3><p>Регистрация, личный кабинет и хранение в SQLite. При самостоятельном размещении оплачивается только выбранная вами инфраструктура.</p><a href="#account">Личный кабинет →</a></article></div>
 <p class="fine">Платные тарифы, выставление счетов и платежи пока не реализованы.</p></section>`;
 
 function catalogPage() {
@@ -71,7 +71,9 @@ function catalogPage() {
       card.append(node('p',item.status==='template'||!item.source?'Условный шаблон':item.status==='rounded'?'Размер округлён для эскиза':'Карточка со ссылкой на источник','eyebrow'),
         node('h2',item.name),node('p',[item.brand,item.sku].filter(Boolean).join(' ')),
         node('p',item.rows?'Мест по рейкам: '+item.rows.join(' / '):item.width+' мод.'));
-      
+      if(item.source&&/^https:\/\//.test(item.source)) {
+        const link=node('a','Технический источник ↗');link.href=item.source;link.target='_blank';link.rel='noopener noreferrer';card.append(link);
+      }
       return card;
     }));
     if(!list.children.length)list.append(node('p','Ничего не найдено.'));
@@ -227,7 +229,7 @@ async function showPage() {
     if(route==='catalog')return catalogPage();
     if(route==='docs'){page.innerHTML=docs;return;}
     if(route==='pricing'){page.innerHTML=pricing;return;}
-    if(route==='account'){page.innerHTML='<section class="marketing"><h1>Публичная тестовая версия</h1><p>Проекты сохраняются в браузере или скачиваются в JSON.</p><a class="button primary" href="#local">Открыть редактор</a></section>';return;}
+    if(route==='account'){page.replaceChildren(node('p','Загрузка кабинета…','loading'));await account(token);return;}
     if(route==='editor'&&id){
       page.replaceChildren(node('p','Загрузка проекта…','loading'));
       let {record}=await api('/projects/'+encodeURIComponent(decodeURIComponent(id)));
