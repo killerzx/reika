@@ -13,7 +13,7 @@ const StudioLine = (() => {
   const MM = 3.7795275591; // пикселей SVG на миллиметр при 96 dpi
 
   const grid = Object.freeze({
-    left:60, top:46, column:170, rowGap:48, pole:30, body:58, pad:24, maxRows:8, gutter:64,
+    left:60, top:46, column:170, rowGap:44, pole:30, body:58, pad:24, maxRows:5, gutter:64,
   });
 
   function el(tag, attrs = {}, text) {
