@@ -218,8 +218,13 @@ async function showPage() {
     if(route==='local'){
       let project=Studio.demo();
       try{
-        const saved=localStorage.getItem(localKey)||localStorage.getItem('railplan-project-v1');
-        if(saved)project=Studio.validate(JSON.parse(saved));
+        // ?new=1 — новый пустой проект с вводом питания, без сохранённых данных.
+        if(new URLSearchParams(location.search).has('new')){
+          project=Studio.validate({...Studio.empty('Новый щит'),supply:230});
+        } else {
+          const saved=localStorage.getItem(localKey)||localStorage.getItem('railplan-project-v1');
+          if(saved)project=Studio.validate(JSON.parse(saved));
+        }
       }catch{}
       return showEditor(project,async data=>{
         pushLocalHistory(data);

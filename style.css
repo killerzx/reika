@@ -157,3 +157,35 @@ output:empty{display:none}
 /* Режим «Спецификация»: документы вместо холста. */
 .records.focused{border-color:var(--line,#c9d6d8);box-shadow:0 0 0 3px rgb(20 80 90 / 12%)}
 .records.focused h2{font-size:1.15rem}
+
+/* Физический ввод питания: блок с контактами над рейками */
+.inlet-list{display:grid;gap:8px;margin-bottom:8px}
+.inlet-card{border:1px solid var(--line);border-radius:10px;padding:8px;background:#f7fbfd}
+.inlet-head{display:flex;align-items:center;gap:6px;flex-wrap:wrap;justify-content:space-between}
+.inlet-head strong{font-size:13px}
+.inlet-chip{font-size:10px;padding:2px 6px;border-radius:999px;background:#f4d9c8;color:#8a4a25}
+.inlet-chip.ok{background:#d6ecdf;color:#1f6b45}
+.inlet-card button{padding:3px 7px;font-size:12px}
+.inlet-cores{display:grid;gap:4px;margin:6px 0}
+.inlet-core-row{display:flex;align-items:center;gap:4px;font-size:12px}
+.inlet-core-row select{width:auto;max-width:150px;padding:3px}
+.inlet-core-row input{width:58px;padding:3px}
+.core-badge{display:inline-block;min-width:26px;text-align:center;color:#fff;font-weight:700;font-size:11px;border-radius:4px;padding:1px 4px}
+.inlet-move{justify-content:flex-start;gap:3px}
+.inlet-link{background:#f2f8fb;border-radius:8px;padding:4px 6px}
+.inlet-shell{fill:#f7fbfd;stroke:#37637a;stroke-width:1.6}
+.inlet-caption{fill:#0c4a5e;font:bold 11px Arial,sans-serif;letter-spacing:.08em}
+.inlet-sub{fill:#2c5c6e;font:9px Arial,sans-serif}
+.inlet-contact{cursor:crosshair}
+.inlet-terminal{stroke:#12303f;stroke-width:1.5}
+.inlet-contact:hover .inlet-terminal,.inlet-contact.active .inlet-terminal{stroke:#c2611b;stroke-width:2.6}
+.inlet-terminal-hole{fill:#f7fbfd;stroke:none;pointer-events:none}
+.inlet-core-name{fill:#12303f;font:bold 10px Arial,sans-serif;pointer-events:none}
+.inlet-section{fill:#31586b;font:8px Arial,sans-serif;pointer-events:none}
+.inlet-wire{fill:none;stroke-width:2.4;stroke-linecap:round;stroke-linejoin:round;pointer-events:none}
+.inlet-junction{stroke:#12303f;stroke-width:.8;pointer-events:none}
+.inlet-stub{stroke:#b2632a;stroke-width:1.6;stroke-dasharray:2 2}
+.inlet-hint{fill:#8a3b12;font:bold 11px Arial,sans-serif}
+.inlet-section{font-size:7.5px;paint-order:stroke;stroke:#f7fbfd;stroke-width:2.2px;pointer-events:none}
+.inlet-caption{font-size:10px}
+.inlet-sub{font-size:8px}

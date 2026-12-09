@@ -29,7 +29,7 @@ const RailEditor = (() => {
     root.innerHTML = `
       <div class="editor-head"><div><p class="eyebrow">${demo?'Интерактивная демонстрация':'Рабочее пространство'}</p><h1 data-title></h1></div>
       <div class="group"><button data-act="undo" aria-label="Отменить">↶</button><button data-act="redo" aria-label="Повторить">↷</button>
-      <button data-act="import">Импорт</button><input data-file type="file" accept=".json,application/json" hidden>
+      <button data-act="new">Новый проект</button><button data-act="import">Импорт</button><input data-file type="file" accept=".json,application/json" hidden>
       <details class="export-menu"><summary>Экспорт</summary><div class="group"><button data-act="json">JSON</button><button data-act="pdf">PDF</button><button data-act="svg">SVG</button><button data-act="dxf">DXF</button><button data-act="xlsx">XLSX</button></div></details><details class="export-menu" data-act="history-menu"><summary>История</summary><div class="menu-body" data-history></div></details>
       <details class="export-menu" data-act="share-menu"><summary>Ссылка</summary><div class="menu-body" data-share></div></details><button data-act="print">Печать / PDF</button><button class="primary" data-act="save">Сохранить</button></div></div>
       <p class="editor-status" role="status" data-status></p>
@@ -53,15 +53,19 @@ const RailEditor = (() => {
       <label>Название<input name="label" maxlength="80" required></label><div class="pair"><label>Рейка<input name="row" type="number" min="1" max="12" required></label>
       <label>Место<input name="slot" type="number" min="1" max="36" required></label></div>
       <label>Фаза<select name="phase"><option value="">Не указана</option><option value="L">L (однофазная)</option><option value="L1">L1</option><option value="L2">L2</option><option value="L3">L3</option><option value="N">N</option><option value="PE">PE</option></select></label><button>Применить</button><button type="button" data-act="remove">Удалить аппарат</button></form>
-      <details data-inlet-panel><summary>Ввод питания</summary>
-      <form data-inlet-form><label>Место ввода<select name="side"><option value="top">Сверху</option><option value="bottom">Снизу</option><option value="left">Слева</option><option value="right">Справа</option></select></label>
+      <details data-inlet-panel open><summary>Ввод питания</summary>
+      <p class="fine" data-inlet-empty>Сеть не указана. Выберите сеть в свойствах проекта или добавьте однофазный ввод кнопкой ниже. <button type="button" data-act="inlet-supply">Добавить ввод 230 В</button></p>
+      <div data-inlet-list class="inlet-list"></div>
+      <button type="button" data-act="inlet-add">Добавить резервный ввод</button>
+      <form data-inlet-form><label>Название ввода<input name="title" maxlength="40" required placeholder="Основной ввод"></label>
+      <label>Кабель ввода<select name="side"><option value="top">Сверху блока</option><option value="bottom">Снизу блока</option><option value="left">Слева блока</option><option value="right">Справа блока</option></select></label>
       <label>Система заземления<select name="system"><option value="TN-C-S">TN-C-S</option><option value="TN-S">TN-S</option><option value="TN-C">TN-C (PEN)</option><option value="TT">TT</option></select></label>
       <label>Марка кабеля<select name="mark"><option value="ВВГнг(А)-LS">ВВГнг(А)-LS</option><option value="ВВГнг(А)-FRLS">ВВГнг(А)-FRLS</option><option value="ВВГнг(А)-LSLTx">ВВГнг(А)-LSLTx</option><option value="NYM">NYM</option><option value="ПВС">ПВС</option></select></label>
       <div class="pair"><label>Жил<select name="cores"><option value="2">2</option><option value="3">3</option><option value="4">4</option><option value="5">5</option></select></label>
-      <label>Сечение, мм²<input name="section" type="number" step="any" min="0.14" max="300" required></label></div>
-      <div class="pair"><label>Ввод по X<input name="x" type="number" min="0" max="4000" required></label><label>Ввод по Y<input name="y" type="number" min="0" max="4000" required></label></div>
+      <label>Сечение кабеля, мм²<input name="section" type="number" step="any" min="0.14" max="300" required></label></div>
+      <div class="pair"><label>Блок по X<input name="x" type="number" min="0" max="4000" required></label><label>Блок по Y<input name="y" type="number" min="0" max="4000" required></label></div>
       <button>Применить ввод</button><button type="button" data-act="inlet-auto">Подключить автоматически</button></form>
-      <p class="fine" data-inlet-info></p><div data-inlet-cores></div></details>
+      <p class="fine" data-inlet-info></p></details>
       <details data-lines-panel><summary>Отходящие линии</summary>
       <form data-line-form><label>Потребитель<select name="consumer"></select></label>
       <label>Название<input name="name" maxlength="60" required placeholder="Розетки кухни"></label>
@@ -114,6 +118,7 @@ const RailEditor = (() => {
     const canvas = q('svg'), g = M.geometry;
     let history = M.history(M.validate(initial)), selected, drag, mode='layout', view={x:0,y:0,k:1};
     let saving = false, saved=history.now, animationTimer, portStart, wireId, addingVia=false, proposed;
+    let inletId, pendingCore;
     let lastRoutesProject, cachedRoutes, partPage=0, planned, fontsLoaded;
     const routes=()=>{if(lastRoutesProject!==project()){lastRoutesProject=project();cachedRoutes=R.routes(project());}return cachedRoutes;};
     const dirty=()=>!demo&&JSON.stringify(saved)!==JSON.stringify(history.now);
@@ -161,34 +166,91 @@ const RailEditor = (() => {
       } catch { fontsLoaded=null; }
       return fontsLoaded;
     }
+    function connectInletCore(inletId,core,deviceId,pin){
+      const index=(project().inlets||[]).findIndex(item=>item.id===inletId);
+      if(index<0) return;
+      const inlet=project().inlets[index];
+      const target=pin||StudioInlet.freePin(project(),deviceId,inlet);
+      commit(pr=>M.setInlet(pr,{connections:[...(inlet.connections||[]).filter(item=>item.core!==core),
+        {core,device:deviceId,pin:target}]},index),'Жила '+core+' подключена к '+describeEndpoint({device:deviceId,pin:target})+'.');
+    }
+
     function renderInlet(){
       const p=project(), form=q('inlet-form');
-      q('inlet-panel').hidden=!p.inlet;
-      if(!p.inlet){q('inlet-info').textContent='Укажите сеть в свойствах проекта.';q('inlet-cores').replaceChildren();return;}
-      const f=form.elements, inlet=p.inlet;
-      if(![...f.mark.options].some(option=>option.value===inlet.cable.mark))f.mark.add(new Option(inlet.cable.mark,inlet.cable.mark));
-      f.side.value=inlet.side;f.system.value=inlet.system;f.mark.value=inlet.cable.mark;
-      f.cores.value=String(inlet.cable.cores);f.section.value=inlet.cable.section;f.x.value=inlet.x;f.y.value=inlet.y;
-      const plan=StudioInlet.build(p);
-      q('inlet-info').textContent=plan?plan.label+' · жил подключено '+plan.connected+' из '+plan.cores.length+
-        ' · длина трасс по эскизу '+plan.total+' ед.':'Ввод не построен.';
+      const list=p.inlets||[];
+      q('inlet-empty').hidden=list.length>0;
+      form.hidden=!list.length;
+      action('inlet-add').hidden=!list.length;
       const ports=p.devices.flatMap(device=>M.catalog.devices[device.part].pins.map(pin=>[JSON.stringify({device:device.id,pin}),device.tag+' · '+pin]));
-      const collect=()=>[...q('inlet-cores').querySelectorAll('select')].map(select=>({core:select.dataset.core,value:select.value})).filter(item=>item.value)
-        .map(item=>({core:item.core,...JSON.parse(item.value)}));
-      q('inlet-cores').replaceChildren(...M.inletCores(p).map(core=>{
-        const row=html('div','','link-row'), badge=html('span',core.label);
-        badge.style.color=core.color;badge.style.fontWeight='700';
-        const select=html('select');
-        select.dataset.core=core.name;
-        select.setAttribute('aria-label','Клемма для жилы '+core.name);
-        select.add(new Option('Не подключена',''));
-        for(const [value,label] of ports)select.add(new Option(label,value));
-        const current=inlet.connections.find(item=>item.core===core.name);
-        if(current)select.value=JSON.stringify({device:current.device,pin:current.pin});
-        select.onchange=()=>commit(pr=>M.setInlet(pr,{connections:collect()}),'Подключение жилы '+core.name+' изменено.');
-        row.append(badge,select,html('span','мм² '+String(core.section).replace('.',','),'fine'));
-        return row;
+      q('inlet-list').replaceChildren(...list.map((inlet,index)=>{
+        const card=html('div',undefined,'inlet-card'), head=html('div',undefined,'inlet-head');
+        const connected=(inlet.connections||[]).length, total=M.inletCores(p,inlet).length;
+        const pick=html('button',inlet.id===inletId?'Выбран':'Изменить');
+        pick.type='button';
+        pick.onclick=()=>{inletId=inlet.id;renderInlet();draw();};
+        head.append(html('strong',inlet.title),html('span',connected===total&&total?'Соединён':'Жил '+connected+' из '+total,
+          connected===total&&total?'inlet-chip ok':'inlet-chip'),pick);
+        const cable=html('p',inlet.cable.mark+' '+inlet.cable.cores+'×'+String(inlet.cable.section).replace('.',',')+' мм² · '+inlet.system,'fine');
+        const table=html('div',undefined,'inlet-cores');
+        for(const core of M.inletCores(p,inlet)){
+          const connection=(inlet.connections||[]).find(item=>item.core===core.name);
+          const row=html('div',undefined,'inlet-core-row');
+          const badge=html('span',core.label,'core-badge');
+          badge.style.background=core.color;
+          const select=html('select');
+          select.setAttribute('aria-label','Клемма для жилы '+core.name);
+          select.add(new Option('Не подключена',''));
+          for(const [value,label] of ports)select.add(new Option(label,value));
+          if(connection)select.value=JSON.stringify({device:connection.device,pin:connection.pin});
+          select.onchange=()=>{
+            if(!select.value){
+              commit(pr=>M.setInlet(pr,{connections:(inlet.connections||[]).filter(item=>item.core!==core.name)},index),'Жила '+core.label+' отключена.');
+              return;
+            }
+            const target=JSON.parse(select.value);
+            connectInletCore(inlet.id,core.name,target.device,target.pin);
+          };
+          const mode=html('select');
+          mode.setAttribute('aria-label','Режим сечения жилы '+core.name);
+          mode.add(new Option('Авто','auto'));mode.add(new Option('Ручное','manual'));
+          mode.value=connection?.calcMode||inlet.calcMode||'auto';
+          mode.onchange=()=>commit(pr=>M.editInletConnection(pr,inlet.id,core.name,{calcMode:mode.value}),'Режим сечения изменён.');
+          const section=html('input');
+          section.type='number';section.step='any';section.min='0.14';section.max='300';
+          section.value=core.section;section.disabled=mode.value!=='manual';
+          section.setAttribute('aria-label','Сечение жилы '+core.name);
+          section.onchange=()=>{if(!section.reportValidity())return;
+            commit(pr=>M.editInletConnection(pr,inlet.id,core.name,{section:section.valueAsNumber,calcMode:'manual'}),'Сечение жилы изменено.');};
+          const to=html('span',connection?describeEndpoint(connection):'не подключена','fine');
+          row.append(badge,select,section,html('span','мм²','fine'),mode,to);
+          table.append(row);
+        }
+        const move=html('div',undefined,'group inlet-move');
+        for(const [label,dx,dy,name] of [['←',-20,0,'влево'],['↑',0,-10,'вверх'],['↓',0,10,'вниз'],['→',20,0,'вправо']]){
+          const button=html('button',label);button.type='button';button.title='Переместить ввод '+name;
+          button.setAttribute('aria-label','Переместить ввод '+name);
+          button.onclick=()=>commit(pr=>M.setInlet(pr,{x:Math.max(0,Math.min(3000,inlet.x+dx)),
+            y:Math.max(0,Math.min(3000,inlet.y+dy))},index),'Ввод перемещён '+name+'.');
+          move.append(button);
+        }
+        const auto=html('button','Подключить автоматически');auto.type='button';
+        auto.onclick=()=>commit(pr=>M.setInlet(pr,{connections:StudioInlet.autoConnections(pr,inlet)},index),'Жилы ввода подключены к вводному аппарату.');
+        const del=html('button','Удалить ввод');del.type='button';
+        del.onclick=()=>commit(pr=>M.removeInlet(pr,inlet.id),'Ввод удалён.');
+        card.append(head,cable,table,move,auto,del);
+        return card;
       }));
+      if(!list.length){q('inlet-info').textContent='';return;}
+      const active=list.find(item=>item.id===inletId)||list[0];
+      inletId=active.id;
+      const f=form.elements;
+      if(![...f.mark.options].some(option=>option.value===active.cable.mark))f.mark.add(new Option(active.cable.mark,active.cable.mark));
+      f.title.value=active.title;f.side.value=active.side;f.system.value=active.system;f.mark.value=active.cable.mark;
+      f.cores.value=String(active.cable.cores);f.section.value=active.cable.section;f.x.value=active.x;f.y.value=active.y;
+      const plan=StudioInlet.build(p,active);
+      const auto=StudioInlet.autoSection(p);
+      q('inlet-info').textContent=plan? plan.label+' · жил подключено '+plan.connected+' из '+plan.cores.length+
+        ' · длина трасс по эскизу '+plan.total+' ед. · автосечение: '+(auto.section?auto.section+' мм²':'нет данных')+' ('+auto.basis+')':'Ввод не построен.';
     }
 
     function renderLines(){
@@ -255,19 +317,45 @@ const RailEditor = (() => {
       });
     }
 
+    // Физический ввод питания: блок с контактами над рейками, кабель и жилы до клемм.
     function drawInlet(stage){
-      const p=project(), plan=StudioInlet.build(p);
-      if(!plan) return;
-      const out={top:{x:0,y:-1},bottom:{x:0,y:1},left:{x:-1,y:0},right:{x:1,y:0}}[p.inlet.side];
-      const tail={x:plan.start.x+out.x*50,y:plan.start.y+out.y*50};
-      stage.append(svg('line',{x1:tail.x,y1:tail.y,x2:plan.start.x,y2:plan.start.y,class:'cable-jacket'}));
-      stage.append(svg('text',{x:tail.x+(out.x?out.x*6:6),y:tail.y+(out.y>0?14:-8),class:'cable-label','text-anchor':out.x<0?'end':'start'},plan.label));
-      for(const core of plan.cores){
-        if(!core.points) continue;
-        stage.append(svg('polyline',{points:core.points.map(pt=>pt.x+','+pt.y).join(' '),class:'core-line',stroke:core.color}));
-        stage.append(svg('text',{x:core.points[0].x+5,y:core.points[0].y-4,class:'core-label',fill:core.color},core.label));
+      const p=project(), plans=StudioInlet.all(p);
+      for(const plan of plans){
+        const inlet=plan.inlet, b=plan.block;
+        const out={top:{x:0,y:-1},bottom:{x:0,y:1},left:{x:-1,y:0},right:{x:1,y:0}}[inlet.side]||{x:0,y:-1};
+        const tail={x:plan.start.x+out.x*34,y:plan.start.y+out.y*34};
+        stage.append(svg('line',{x1:tail.x,y1:tail.y,x2:plan.start.x,y2:plan.start.y,class:'cable-jacket'}));
+        stage.append(svg('text',{x:tail.x+out.x*4+(out.x?0:4),y:tail.y+(out.y>0?13:-7),class:'cable-label',
+          'text-anchor':out.x<0?'end':out.x>0?'start':'middle'},plan.label));
+        // Корпус блока ввода и подписи.
+        const group=svg('g',{class:'inlet-block','data-inlet-block':inlet.id});
+        group.append(svg('rect',{x:b.x,y:b.y,width:b.width,height:b.height,rx:6,class:'inlet-shell'}));
+        group.append(svg('text',{x:b.x+10,y:b.y+12,class:'inlet-caption'},'ВВОД ПИТАНИЯ'));
+        group.append(svg('text',{x:b.x+10,y:b.y+22,class:'inlet-sub'},inlet.title+' · '+inlet.system));
+        for(const core of plan.cores){
+          const contact=svg('g',{class:'inlet-contact'+(pendingCore&&pendingCore.inlet===inlet.id&&pendingCore.core===core.name?' active':''),
+            'data-inlet-core':JSON.stringify({inlet:inlet.id,core:core.name}),tabindex:'0',role:'button',
+            'aria-label':'Контакт '+core.label+' ввода '+inlet.title});
+          contact.append(svg('title',{},core.label+' · '+(core.connection?'подключён':'свободен')+' · '+core.section+' мм²'));
+          contact.append(svg('circle',{cx:core.x,cy:core.y,r:7,fill:core.color,class:'inlet-terminal'}));
+          contact.append(svg('circle',{cx:core.x,cy:core.y,r:3.2,class:'inlet-terminal-hole'}));
+          contact.append(svg('text',{x:core.x,y:core.y-10,class:'inlet-core-name','text-anchor':'middle'},core.label));
+          contact.append(svg('text',{x:core.x+10,y:core.y+3,class:'inlet-section'},
+            String(core.section).replace('.',',')+(core.manual?'':' авто')));
+          group.append(contact);
+          if(core.points){
+            group.append(svg('polyline',{points:core.points.map(pt=>pt.x+','+pt.y).join(' '),class:'inlet-wire',
+              stroke:core.color,'data-inlet-wire':inlet.id+'-'+core.name}));
+            group.append(svg('circle',{cx:core.points.at(-1).x,cy:core.points.at(-1).y,r:3.4,fill:core.color,class:'inlet-junction'}));
+          } else {
+            group.append(svg('line',{x1:core.x,y1:core.y+9,x2:core.x,y2:core.y+17,class:'inlet-stub'}));
+          }
+        }
+        stage.append(group);
       }
-      stage.append(svg('circle',{cx:plan.start.x,cy:plan.start.y,r:7,class:'inlet-handle','data-inlet-handle':'',tabindex:'0',role:'button','aria-label':'Точка ввода кабеля'}));
+      if(pendingCore){
+        stage.append(svg('text',{x:24,y:38,class:'inlet-hint'},'Выберите аппарат на рейке для жилы '+pendingCore.core));
+      }
     }
 
     function renderPassport(device) {
@@ -380,10 +468,10 @@ const RailEditor = (() => {
     }
     function fit() {
       if(mode==='diagram'){
-        const model=StudioLine.layout(project());
+        const size=StudioLine.sheetSize(project());
         const bounds=canvas.getBoundingClientRect();
-        const k=Math.max(.2,Math.min(1.6,(bounds.width-20)/model.width,(bounds.height-20)/model.height));
-        view={x:(bounds.width-model.width*k)/2,y:(bounds.height-model.height*k)/2,k};
+        const k=Math.max(.15,Math.min(1.6,(bounds.width-16)/size.width,(bounds.height-16)/size.height));
+        view={x:(bounds.width-size.width*k)/2,y:(bounds.height-size.height*k)/2,k};
         draw();
         return;
       }
@@ -407,10 +495,12 @@ const RailEditor = (() => {
       const bounds=canvas.getBoundingClientRect();
       if(mode==='diagram'){
         const model=StudioLine.draw(canvas,project(),{selected});
-        canvas.setAttribute('viewBox','0 0 '+Math.max(1,print?model.width:bounds.width)+' '+Math.max(1,print?model.height:bounds.height));
+        const size=StudioLine.sheetSize(project());
+        // Показываем весь лист с рамкой и основной надписью, а не только чертёж.
+        canvas.setAttribute('viewBox',print?'0 0 '+size.width+' '+size.height:'0 0 '+Math.max(1,bounds.width)+' '+Math.max(1,bounds.height));
         q('scale').textContent=Math.round(view.k*100)+'%';
         canvas.firstElementChild?.setAttribute('transform',print?'':`translate(${view.x} ${view.y}) scale(${view.k})`);
-        canvas.dataset.diagramWidth=model.width;
+        canvas.dataset.diagramWidth=size.width;
         return model;
       }
       const {width,height}=panelSize();
@@ -418,7 +508,8 @@ const RailEditor = (() => {
       q('scale').textContent=Math.round(view.k*100)+'%';
       const stage=svg('g',{transform:print?'':`translate(${view.x} ${view.y}) scale(${view.k})`});
       stage.append(svg('rect',{x:40,y:48,width:width-80,height:height-78,rx:14,class:'board'}));
-      stage.append(svg('text',{x:58,y:79,class:'board-caption'},({layout:'КОМПОНОВКА ЩИТА',wiring:'ТРАССЫ · ЭСКИЗ',diagram:'ОДНОЛИНЕЙНАЯ · ЭСКИЗ'})[mode]));
+      // Подпись справа сверху: левый верх занят блоком ввода питания.
+      stage.append(svg('text',{x:width-24,y:68,class:'board-caption','text-anchor':'end'},({layout:'КОМПОНОВКА ЩИТА',wiring:'ТРАССЫ · ЭСКИЗ',diagram:'ОДНОЛИНЕЙНАЯ · ЭСКИЗ'})[mode]));
       const byId=new Map(project().devices.map(d=>[d.id,d]));
       if (mode!=='diagram') {
         project().rows.forEach((size,row)=>{
@@ -531,7 +622,29 @@ const RailEditor = (() => {
       });
       q('bom').replaceChildren(...bom);
       const routeById=new Map(routes().map(route=>[route.id,route]));
-      q('links').replaceChildren(...p.links.map(link=>{
+      // Жилы ввода видны в журнале связей: маркировка, клемма и сечение.
+      const inletRows=(p.inlets||[]).flatMap(inlet=>M.inletCores(p,inlet).map(core=>{
+        const connection=(inlet.connections||[]).find(item=>item.core===core.name);
+        const row=html('div',undefined,'link-row inlet-link');
+        var row2=row;
+        const section=html('input');
+        section.type='number';section.step='any';section.min='0.14';section.max='300';
+        section.value=core.section;
+        section.disabled=!core.manual;
+        section.setAttribute('aria-label','Сечение жилы '+core.label+' ввода '+inlet.title);
+        section.onchange=()=>{if(!section.reportValidity())return;
+          commit(pr=>M.editInletConnection(pr,inlet.id,core.name,{section:section.valueAsNumber,calcMode:'manual'}),'Сечение жилы изменено.');};
+        const mode=html('select');
+        mode.setAttribute('aria-label','Режим сечения жилы '+core.label);
+        mode.add(new Option('Авто','auto'));mode.add(new Option('Ручное','manual'));
+        mode.value=core.manual?'manual':'auto';
+        mode.onchange=()=>commit(pr=>M.editInletConnection(pr,inlet.id,core.name,{calcMode:mode.value}),'Режим сечения изменён.');
+        const badge=html('strong',inlet.title+' · '+core.label);
+        badge.style.color=core.color;
+        row.append(badge,html('span',connection?describeEndpoint(connection):'не подключена'),section,html('span','мм²','fine'),mode);
+        return row;
+      }));
+      q('links').replaceChildren(...inletRows,...p.links.map(link=>{
         const row=html('div',undefined,'link-row'), input=html('input');
         input.value=link.tag;input.maxLength=24;input.setAttribute('aria-label','Маркировка '+link.tag);
         input.onchange=()=>commit(p=>M.renameLink(p,link.id,input.value));
@@ -626,7 +739,19 @@ const RailEditor = (() => {
       const f=e.currentTarget.elements;
       const enclosure=f.enclosure.value||null;
       const supply=f.supply.value?Number(f.supply.value):undefined;
-      commit(p=>M.validate({...p,title:f.title.value,supply,enclosure,rows:enclosure?M.catalog.enclosures[enclosure].rows:f.rows.value.split(',').map(Number)}));
+      commit(p=>{
+        const next={...p,title:f.title.value,supply,enclosure,rows:enclosure?M.catalog.enclosures[enclosure].rows:f.rows.value.split(',').map(Number)};
+        // При смене сети число жил ввода приводится к системе заземления.
+        if(supply!==undefined&&Array.isArray(p.inlets)){
+          next.inlets=p.inlets.map(inlet=>{
+            const required=M.earthing[inlet.system].cores[supply];
+            return {...inlet,cable:{...inlet.cable,cores:required.length},
+              connections:(inlet.connections||[]).filter(item=>required.includes(item.core))};
+          });
+          next.inlet=undefined;
+        }
+        return M.validate(next);
+      });
     };
     q('device').onsubmit=e=>{
       e.preventDefault();
@@ -696,22 +821,39 @@ const RailEditor = (() => {
     q('inlet-form').onsubmit=e=>{
       e.preventDefault();
       const f=e.currentTarget.elements, p=project();
+      const index=(p.inlets||[]).findIndex(item=>item.id===inletId);
+      if(index<0) return status('Сначала добавьте ввод питания.');
+      const inlet=p.inlets[index];
       try {
-        commit(pr=>M.setInlet(pr,{side:f.side.value,system:f.system.value,
+        commit(pr=>M.setInlet(pr,{title:f.title.value,side:f.side.value,system:f.system.value,
           cable:{mark:f.mark.value,cores:Number(f.cores.value),section:f.section.valueAsNumber},
-          x:f.x.valueAsNumber,y:f.y.valueAsNumber,connections:pr.inlet.connections||[]}),'Параметры ввода обновлены.');
+          x:f.x.valueAsNumber,y:f.y.valueAsNumber,connections:inlet.connections||[]},index),'Параметры ввода обновлены.');
       } catch(error) { status(error.message); }
     };
     action('inlet-auto').onclick=()=>{
       try {
-        const p=project(), target=M.inletTarget(p), cores=M.inletCores(p);
+        const p=project(), index=(p.inlets||[]).findIndex(item=>item.id===inletId);
+        const inlet=p.inlets[index];
+        const target=M.inletTarget(p), cores=M.inletCores(p,inlet);
         const pins=target?M.catalog.devices[target.part].pins.length:0;
         const message=pins<cores.length
           ? 'У вводного аппарата '+target.tag+' клемм меньше, чем жил: подключено '+pins+' из '+cores.length+'.'
           : 'Жилы ввода подключены к вводному аппарату. Проверьте трассы.';
-        commit(pr=>M.setInlet(pr,{connections:StudioInlet.autoConnections(pr)}),message);
+        commit(pr=>M.setInlet(pr,{connections:StudioInlet.autoConnections(pr,inlet)},index),message);
       } catch(error) { status(error.message); }
     };
+    action('inlet-add').onclick=()=>{
+      try {
+        const p=project();
+        if(p.supply===undefined) return action('inlet-supply').click();
+        const before=(p.inlets||[]).length;
+        commit(pr=>M.addInlet(pr),'Добавлен резервный ввод питания.');
+        const next=(project().inlets||[])[before];
+        if(next) inletId=next.id;
+        render();
+      } catch(error) { status(error.message); }
+    };
+    action('inlet-supply').onclick=()=>commit(pr=>M.validate({...pr,supply:230}),'Сеть 230 В и ввод питания добавлены.');
     action('undo').onclick=()=>{history=M.undo(history);status('Действие отменено.');render();};
     action('redo').onclick=()=>{history=M.redo(history);status('Действие повторено.');render();};
     action('save').onclick=store;
@@ -762,18 +904,18 @@ const RailEditor = (() => {
       const p=project();
       download('reika.csv',csv([['Маркировка','Аппарат','Производитель','Артикул','Модулей','Количество'],
         ...M.bom(p).map(item=>[item.tags.join(', '),item.name,item.brand,item.sku,item.width,item.quantity]),
-        ...(p.inlet?[['Ввод','Кабель '+p.inlet.cable.mark+' '+p.inlet.cable.cores+'×'+String(p.inlet.cable.section).replace('.',',')+' мм² · '+p.inlet.system,'','','','1']]:[])]),'text/csv;charset=utf-8');
+        ...(p.inlets||(p.inlet?[p.inlet]:[])).map(inlet=>[inlet.title,'Кабель '+inlet.cable.mark+' '+inlet.cable.cores+'×'+String(inlet.cable.section).replace('.',',')+' мм² · '+inlet.system,'','','','1'])]),'text/csv;charset=utf-8');
     };
     action('wire-csv').onclick=()=>{
       const p=project(), tags=new Map(p.devices.map(d=>[d.id,d.tag]));
       const endpoint=({device,pin})=>tags.get(device)+' · '+pin;
       const report=routes();
       const status=R.checkText(report.check);
-      const inletRows=p.inlet?M.inletCores(p).map(core=>{
-        const connection=(p.inlet.connections||[]).find(item=>item.core===core.name);
-        return ['Ввод '+core.label,'Кабель ввода · '+p.inlet.cable.mark,
-          connection?endpoint({device:connection.device,pin:connection.pin}):'Не подключена',core.name,'—','Ввод питания',p.inlet.cable.section];
-      }):[];
+      const inletRows=(p.inlets||(p.inlet?[p.inlet]:[])).flatMap(inlet=>M.inletCores(p,inlet).map(core=>{
+        const connection=(inlet.connections||[]).find(item=>item.core===core.name);
+        return [inlet.title+' · '+core.label,'Кабель ввода · '+inlet.cable.mark,
+          connection?endpoint({device:connection.device,pin:connection.pin}):'Не подключена',core.name,'—','Ввод питания · '+(core.manual?'ручное сечение':'автосечение'),core.section];
+      }));
       download('reika-wires.csv',csv([['Маркировка','Откуда','Куда','Фаза','Найденные наложения','Статус проверки','Сечение, мм²'],
         ...inletRows,
         ...(report.length?report.map(l=>[l.tag,endpoint(l.a),endpoint(l.b),l.phase??'',l.collides.join(', '),status,l.section??'']):[['','','','',status]])]),'text/csv;charset=utf-8');
@@ -832,6 +974,12 @@ const RailEditor = (() => {
       commit(p=>R.applyProposal(p,proposed,newId),'Аппараты из перечня размещены. Соединения не добавлены.');
       if(project()!==previous){proposed=undefined;action('apply-proposal').hidden=true;q('proposal-preview').textContent='';}
     };
+    action('new').onclick=()=>{
+      if(!confirm('Создать новый пустой проект? Несохранённые изменения будут потеряны.')) return;
+      commit(()=>M.validate({...M.empty('Новый щит'),supply:230}),'Создан новый проект с однофазным вводом питания.');
+      pendingCore=undefined;
+      fit();
+    };
     action('import').onclick=()=>q('file').click();
     q('file').onchange=async e=>{
       const file=e.target.files[0];e.target.value='';
@@ -874,6 +1022,20 @@ const RailEditor = (() => {
       if(!e.isPrimary||e.button!==0) return;
       const terminal=e.target.closest('[data-port]');
       if(terminal&&!addingVia){selectPort(JSON.parse(terminal.dataset.port));return;}
+      // Физические контакты ввода: выбор жилы, затем аппарат на рейке.
+      const coreHit=e.target.closest('[data-inlet-core]');
+      if(coreHit&&mode!=='diagram'){
+        const target=JSON.parse(coreHit.dataset.inletCore);
+        pendingCore=target;inletId=target.inlet;
+        status('Контакт '+target.core+' выбран. Щёлкните аппарат на рейке, чтобы подключить жилу.');
+        draw();return;
+      }
+      const inletBlock=e.target.closest('[data-inlet-block]');
+      if(inletBlock&&mode!=='diagram'){
+        const inlet=project().inlets.find(item=>item.id===inletBlock.dataset.inletBlock);
+        const plan=StudioInlet.build(project(),inlet);
+        if(plan){drag={pointer:e.pointerId,origin:point(e),inletBlock:plan,moved:false};canvas.setPointerCapture(e.pointerId);return;}
+      }
       if(addingVia){
         const p=world(point(e));
         const active=project().links.find(l=>l.id===wireId);
@@ -882,11 +1044,7 @@ const RailEditor = (() => {
       }
       const path=e.target.closest('[data-wire]');
       if(path){beginRoute(path.dataset.wire);return;}
-      if(e.target.closest('[data-inlet-handle]')){
-        drag={pointer:e.pointerId,origin:point(e),inlet:true,moved:false};
-        canvas.setPointerCapture(e.pointerId);
-        return;
-      }
+
       const lineId=mode==='diagram'?e.target.closest('[data-line-node]')?.dataset.lineNode:null;
       if(lineId){
         const model=StudioLine.layout(project());
@@ -898,6 +1056,11 @@ const RailEditor = (() => {
       }
       const id=e.target.closest('[data-id]')?.dataset.id;
       const d=project().devices.find(d=>d.id===id);
+      if(pendingCore&&d&&mode!=='diagram'){
+        connectInletCore(pendingCore.inlet,pendingCore.core,d.id);
+        pendingCore=undefined;
+        return;
+      }
       const origin=point(e);
       drag={pointer:e.pointerId,origin,start:view,d,offset:d?world(origin).x-xy(d).x:0,width:d?M.catalog.devices[d.part].width:0};
       canvas.setPointerCapture(e.pointerId);
@@ -910,6 +1073,9 @@ const RailEditor = (() => {
         drag.delta={x:Math.round(dx/view.k),y:Math.round(dy/view.k)};
         const group=canvas.querySelector('[data-line-node="'+drag.line.id+'"]');
         group?.setAttribute('transform',`translate(${drag.delta.x} ${drag.delta.y})`);
+      } else if(drag.inletBlock&&drag.moved) {
+        const group=canvas.querySelector('[data-inlet-block="'+drag.inletBlock.inlet.id+'"]');
+        group?.setAttribute('transform',`translate(${dx/view.k} ${dy/view.k})`);
       } else if(drag.d&&mode==='layout'&&drag.moved) {
         const w=world(p);
         drag.ghost=M.railTarget(w.x-drag.offset,w.y,project().rows);
@@ -922,12 +1088,14 @@ const RailEditor = (() => {
     canvas.onpointerup=e=>{
       if(drag?.pointer!==e.pointerId) return;
       const current=drag;drag=null;
-      if(current.inlet){
-        const p=point(e), inlet=project().inlet;
-        const x=Math.max(0,Math.round(inlet.x+(p.x-current.origin.x)/view.k));
-        const y=Math.max(0,Math.round(inlet.y+(p.y-current.origin.y)/view.k));
-        if(Math.hypot(p.x-current.origin.x,p.y-current.origin.y)>3)
-          commit(pr=>M.setInlet(pr,{x,y}),'Точка ввода перемещена.');
+      if(current.inletBlock){
+        const p=point(e), inlet=current.inletBlock.inlet, block=current.inletBlock.block;
+        const x=Math.max(0,Math.round(block.x+(p.x-current.origin.x)/view.k));
+        const y=Math.max(0,Math.round(block.y+(p.y-current.origin.y)/view.k));
+        if(Math.hypot(p.x-current.origin.x,p.y-current.origin.y)>3){
+          const index=(project().inlets||[]).findIndex(item=>item.id===inlet.id);
+          commit(pr=>M.setInlet(pr,{x,y},index),'Ввод питания перемещён.');
+        }
         render();
         return;
       }

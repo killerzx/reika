@@ -183,8 +183,10 @@ const Studio = (() => {
     const diagram = diagramPositions(project.diagram, devices);
     const lines = linesOf(project.lines, devices);
     const normalized = {version:2,...(supply===undefined?{}:{supply}),title:project.title.trim(),enclosure:project.enclosure,rows,devices,links};
-    const inlet = supply === undefined ? undefined : (inletOf(project.inlet, normalized, rows, devices) || defaultInlet(normalized, rows));
-    return {...normalized,...(lines.length?{lines}:{}),...(diagram===undefined?{}:{diagram}),...(inlet===undefined?{}:{inlet})};
+    const inlets = supply === undefined ? undefined : inletsOf(project, normalized, rows, devices);
+    const inlet = inlets ? inlets[0] : undefined;
+    return {...normalized,...(lines.length?{lines}:{}),...(diagram===undefined?{}:{diagram}),
+      ...(inlets===undefined?{}:{inlets}),...(inlet===undefined?{}:{inlet})};
   }
 
   // Сводка по фазам: сколько аппаратов и проводников отнесено к каждой фазе.
@@ -238,22 +240,29 @@ const Studio = (() => {
         power:lines.filter(line => (line.phase || (p.supply === 400 ? '' : 'L')) === name).reduce((sum, line) => sum + line.power, 0) })) };
   }
 
+  // Ввод питания — физический объект над рейками: блок с контактами жил.
+  // По умолчанию один основной ввод; резервные вводы добавляются списком.
   function defaultInlet(project, rows) {
     const supply = project.supply || 230;
     const system = 'TN-C-S';
     const coreList = earthing[system].cores[supply];
     return {
-      side:'top', x:Math.round(geometry.left + rows[0] * geometry.pitch / 2), y:0,
-      system, cable:{mark:'ВВГнг(А)-LS', cores:coreList.length, section:10}, connections:[],
+      id:'in-1', title:'Основной ввод', side:'top',
+      x:geometry.left, y:Math.max(30, geometry.top - 72),
+      system, cable:{mark:'ВВГнг(А)-LS', cores:coreList.length, section:supply === 230 ? 6 : 10},
+      calcMode:'auto', connections:[],
     };
   }
 
-  function inletOf(raw, project, rows, devices) {
+  function inletOf(raw, project, rows, devices, index = 0) {
     if (raw === undefined || raw === null) return undefined;
     if (typeof raw !== 'object' || Array.isArray(raw)) throw Error('Некорректные параметры ввода питания.');
     const supply = project.supply || 230;
-    if (!inletSides.includes(raw.side)) throw Error('Место ввода: сверху, снизу, слева или справа.');
-    if (!own(earthing, raw.system)) throw Error('Система заземления: TN-S, TN-C, TN-C-S или TN-TT.');
+    const id = text(raw.id,20) ? raw.id.trim() : 'in-' + (index + 1);
+    const title = text(raw.title,40) ? raw.title.trim() : (index ? 'Резервный ввод ' + (index + 1) : 'Основной ввод');
+    if (raw.side !== undefined && !inletSides.includes(raw.side)) throw Error('Место ввода: сверху, снизу, слева или справа.');
+    const side = inletSides.includes(raw.side) ? raw.side : 'top';
+    if (!own(earthing, raw.system)) throw Error('Система заземления: TN-S, TN-C, TN-C-S или TT.');
     for (const key of ['x','y']) {
       if (!Number.isFinite(raw[key]) || raw[key] < 0 || raw[key] > 4000) throw Error('Некорректное положение ввода питания.');
     }
@@ -275,18 +284,44 @@ const Studio = (() => {
       const key = JSON.stringify([device.id, entry.pin]);
       if (points.has(key)) throw Error('Эта клемма уже занята другой жилой ввода.');
       seen.add(entry.core); points.add(key);
-      connections.push({core:entry.core, device:device.id, pin:entry.pin});
+      const connection = {core:entry.core, device:device.id, pin:entry.pin};
+      if (entry.section !== undefined) {
+        if (!Number.isFinite(entry.section) || entry.section < 0.14 || entry.section > 300) throw Error('Сечение жилы: от 0,14 до 300 мм².');
+        connection.section = entry.section;
+      }
+      if (entry.calcMode === 'manual' || entry.calcMode === 'auto') connection.calcMode = entry.calcMode;
+      connections.push(connection);
     }
     const order = [...required];
     connections.sort((a,b)=>order.indexOf(a.core)-order.indexOf(b.core));
-    return {side:raw.side, x:Math.round(raw.x), y:Math.round(raw.y), system:raw.system,
-      cable:{mark:cable.mark.trim(), cores:cable.cores, section:cable.section}, connections};
+    return {id, title, side, x:Math.round(raw.x), y:Math.round(raw.y), system:raw.system,
+      cable:{mark:cable.mark.trim(), cores:cable.cores, section:cable.section},
+      calcMode:raw.calcMode === 'manual' ? 'manual' : 'auto', connections};
   }
 
-  function inletCores(p) {
-    if (!p.inlet) return [];
-    const names = earthing[p.inlet.system].cores[p.supply || 230];
-    return names.map(name => ({name, label:coreNames[name], color:coreColors[name], section:p.inlet.cable.section}));
+  // Список вводов. Поле inlet (один ввод) поддерживается для старых файлов.
+  function inletsOf(raw, project, rows, devices) {
+    const list = Array.isArray(raw.inlets) ? raw.inlets : (raw.inlet ? [raw.inlet] : []);
+    if (list.length > 4) throw Error('Не больше четырёх вводов питания.');
+    const out = list.map((item, index) => inletOf(item, project, rows, devices, index));
+    const ids = new Set();
+    for (const inlet of out) {
+      if (ids.has(inlet.id)) throw Error('Повторный ID ввода питания.');
+      ids.add(inlet.id);
+    }
+    return out.length ? out : [defaultInlet(project, rows)];
+  }
+
+  function inletCores(p, inlet = p.inlet) {
+    if (!inlet) return [];
+    const names = earthing[inlet.system].cores[p.supply || 230];
+    return names.map(name => {
+      const connection = (inlet.connections || []).find(item => item.core === name);
+      const manual = connection?.calcMode === 'manual' || inlet.calcMode === 'manual';
+      return {name, label:coreNames[name], color:coreColors[name],
+        section:(manual && connection?.section) || inlet.cable.section,
+        manual, connected:!!connection};
+    });
   }
 
   // Автоматическое подключение: вводной аппарат — первый по рейке среди аппаратов без входящих связей.
@@ -304,23 +339,26 @@ const Studio = (() => {
 
   // Совместимость жил ввода с клеммами: сечение сравнивается только с заполненной паспортной картой.
   function inletChecks(p) {
-    if (!p.inlet) return [];
-    const section = p.inlet.cable.section, rows = [];
-    for (const connection of p.inlet.connections) {
-      const device = p.devices.find(item => item.id === connection.device);
-      if (!device) continue;
-      const passport = terminals(device, connection.pin).section;
-      const limit = passport ? Number(String(passport).replace(',', '.')) : NaN;
-      if (!Number.isFinite(limit)) {
-        rows.push({ pass:false, message:'Жила '+connection.core+': сечение клеммы '+device.tag+' · '+connection.pin+' не подтверждено.' });
-      } else if (section > limit) {
-        rows.push({ pass:false, message:'Жила '+connection.core+': '+String(section).replace('.',',')+' мм² больше клеммы '+device.tag+' ('+String(limit).replace('.',',')+' мм²).' });
-      } else {
-        rows.push({ pass:true, message:'Жила '+connection.core+': '+String(section).replace('.',',')+' мм² входит в клемму '+device.tag+' ('+String(limit).replace('.',',')+' мм²).' });
+    const rows = [];
+    for (const inlet of p.inlets || (p.inlet ? [p.inlet] : [])) {
+      for (const connection of inlet.connections) {
+        const device = p.devices.find(item => item.id === connection.device);
+        if (!device) continue;
+        const core = inletCores(p, inlet).find(item => item.name === connection.core);
+        const section = core ? core.section : inlet.cable.section;
+        const passport = terminals(device, connection.pin).section;
+        const limit = passport ? Number(String(passport).replace(',', '.')) : NaN;
+        if (!Number.isFinite(limit)) {
+          rows.push({ pass:false, message:inlet.title + ', жила '+connection.core+': сечение клеммы '+device.tag+' · '+connection.pin+' не подтверждено.' });
+        } else if (section > limit) {
+          rows.push({ pass:false, message:inlet.title + ', жила '+connection.core+': '+String(section).replace('.',',')+' мм² больше клеммы '+device.tag+' ('+String(limit).replace('.',',')+' мм²).' });
+        } else {
+          rows.push({ pass:true, message:inlet.title + ', жила '+connection.core+': '+String(section).replace('.',',')+' мм² входит в клемму '+device.tag+' ('+String(limit).replace('.',',')+' мм²).' });
+        }
       }
+      const missing = inletCores(p, inlet).filter(core => !inlet.connections.some(item => item.core === core.name));
+      for (const core of missing) rows.push({ pass:false, message:inlet.title + ', жила '+core.label+' не подключена.' });
     }
-    const missing = inletCores(p).filter(core => !p.inlet.connections.some(item => item.core === core.name));
-    for (const core of missing) rows.push({ pass:false, message:'Жила '+core.label+' не подключена.' });
     return rows;
   }
 
@@ -495,8 +533,10 @@ const Studio = (() => {
     p=setTerminal(p,'ap-input','P2',{label:'2/N',purpose:'Ввод N',section:'6'});
     p=connect(p,'ap-w1',{device:'ap-input',pin:'P2'},{device:'ap-rcd',pin:'P1'},'W1');
     p=connect(p,'ap-w2',{device:'ap-rcd',pin:'P4'},{device:'ap-g1',pin:'P1'},'W2');
-    p={...p,supply:230,inlet:{side:'bottom',x:120,y:560,system:'TN-C-S',
-      cable:{mark:'ВВГнг(А)-LS',cores:3,section:6},connections:[]}};
+    p={...p,supply:230,inlet:{id:'in-1',title:'Основной ввод',side:'top',x:120,y:54,system:'TN-C-S',
+      cable:{mark:'ВВГнг(А)-LS',cores:3,section:6},
+      connections:[{core:'L',device:'ap-input',pin:'P1'},{core:'N',device:'ap-input',pin:'P2'},
+        {core:'PE',device:'ap-input',pin:'P3'}]}};
     const groups=[{id:'ap-g1',name:'Розетки комнаты',consumer:'socket',power:1200,length:18,section:2.5},
       {id:'ap-g2',name:'Кухня',consumer:'socket',power:1600,length:12,section:2.5},
       {id:'ap-g3',name:'Освещение',consumer:'lighting',power:600,length:26,section:1.5},
@@ -519,8 +559,9 @@ const Studio = (() => {
     }
     p=connect(p,'of-w1',{device:'of-meter',pin:'P4'},{device:'of-input',pin:'P1'},'W1');
     p=connect(p,'of-w2',{device:'of-input',pin:'P2'},{device:'of-g1',pin:'P1'},'W2');
-    p={...p,supply:400,inlet:{side:'top',x:200,y:0,system:'TN-S',
-      cable:{mark:'ВВГнг(А)-LS',cores:5,section:10},connections:[]}};
+    p={...p,supply:400,inlet:{id:'in-1',title:'Основной ввод',side:'top',x:200,y:54,system:'TN-S',
+      cable:{mark:'ВВГнг(А)-LS',cores:5,section:10},
+      connections:['L1','L2','L3','N','PE'].map((core,index)=>({core,device:'of-input',pin:'P'+(index+1)}))}};
     return {...p,title:'Офисный щит, три фазы'};
   }
 
@@ -536,7 +577,27 @@ const Studio = (() => {
     diagram,history,record,undo,redo,zoom,snap,railTarget,csvCell,demo,demos,terminals,terminalRows,setTerminal,
     phaseSummary,phaseWarnings,diagramPositions,inletCores,inletTarget,inletChecks,inletSides,earthing,coreColors,cableMarks,
     wireMaterials,wireLugs,layingMethods,calcModes,inletSidesList:inletSides,
-    setInlet:(p,patch)=>validate({...p,inlet:{...p.inlet,...patch}}),lineCurrent,lineSummary,lineSides,cableMarksList,
+    setInlet:(p,patch,index=0)=>{
+      const list = (p.inlets || (p.inlet ? [p.inlet] : [])).map((item,i)=>i===index?{...item,...patch}:item);
+      return validate({...p,inlets:list,inlet:undefined});
+    },
+    addInlet:(p,patch={})=>{
+      const list = p.inlets || (p.inlet ? [p.inlet] : []);
+      const used = new Set(list.map(item=>item.id));
+      let number = list.length + 1;
+      while (used.has('in-' + number)) number++;
+      const base = list[0] || defaultInlet(p, p.rows);
+      const next = {...base, id:'in-' + number, title:'Резервный ввод ' + number,
+        x:Math.min(geometry.left + list.length * 220, 2600), y:base.y, connections:[], ...patch};
+      return validate({...p,inlets:[...list,next],inlet:undefined});
+    },
+    removeInlet:(p,id)=>validate({...p,inlets:(p.inlets || (p.inlet ? [p.inlet] : [])).filter(item=>item.id!==id),inlet:undefined}),
+    editInletConnection:(p,id,core,patch)=>{
+      const list = (p.inlets || (p.inlet ? [p.inlet] : [])).map(item=>item.id!==id?item:{...item,
+        connections:item.connections.map(connection=>connection.core===core?{...connection,...patch}:connection)});
+      return validate({...p,inlets:list,inlet:undefined});
+    },
+    lineCurrent,lineSummary,lineSides,cableMarksList,
     addLine:(p,line)=>validate({...p,lines:[...(p.lines||[]),line]}),
     editLine:(p,id,patch)=>validate({...p,lines:(p.lines||[]).map(item=>item.id===id?{...item,...patch}:item)}),
     removeLine:(p,id)=>validate({...p,lines:(p.lines||[]).filter(item=>item.id!==id)})};

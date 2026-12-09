@@ -1,14 +1,20 @@
 'use strict';
 
 // Однолинейная схема по связям проекта.
-// Обозначения строятся по ГОСТ 2.755-87 (коммутационные устройства),
-// позиционные обозначения — по ГОСТ 2.710-81, правила оформления — по ГОСТ 2.702-2011.
-// Схема расчётная: она показывает связи проекта, а не монтажную схему щита.
+// Обозначения — ГОСТ 2.755-87, позиционные обозначения — ГОСТ 2.710-81,
+// правила оформления — ГОСТ 2.702-2011, лист и основная надпись — ГОСТ 2.104 (форма 1).
+// Раскладка автоматическая: колонки по глубине связей, подписи справа от аппарата,
+// проводники идут по свободным каналам между колонками, поэтому линии не режут подписи.
 const StudioLine = (() => {
   const ns = 'http://www.w3.org/2000/svg';
   const catalog = typeof module === 'undefined' ? StudioCatalog : require('./catalog.js');
   const M = typeof module === 'undefined' ? Studio : require('./model.js');
-  const grid = Object.freeze({left:70, top:134, column:196, rowGap:26, pole:28, body:78, pad:26, maxRows:8});
+  const S = typeof module === 'undefined' ? StudioSheet : require('./sheet.js');
+  const MM = 3.7795275591; // пикселей SVG на миллиметр при 96 dpi
+
+  const grid = Object.freeze({
+    left:60, top:46, column:170, rowGap:48, pole:30, body:58, pad:24, maxRows:8, gutter:64,
+  });
 
   function el(tag, attrs = {}, text) {
     const node = document.createElementNS(ns, tag);
@@ -17,7 +23,11 @@ const StudioLine = (() => {
     return node;
   }
 
-  // Число полюсов: из номинала вида «3P · C25», иначе из ширины модуля.
+  // Ширина строки без DOM: используется и в тестах, и в браузере.
+  function textWidth(value, size = 10, bold = false) {
+    return String(value ?? '').length * (bold ? 0.63 : 0.55) * size;
+  }
+
   function polesOf(part) {
     const match = /(\d)\s*P/.exec(part.rating || '');
     if (match) return Math.min(4, Math.max(1, Number(match[1])));
@@ -57,123 +67,240 @@ const StudioLine = (() => {
     return depth;
   }
 
+  function nodeOf(device, project) {
+    const spec = catalog.devices[device.part] || {};
+    const rating = ratingOf(spec);
+    const poles = polesOf(spec);
+    const phase = device.phase || '';
+    const label = [rating, poles + 'P'].filter(Boolean).join(' · ');
+    const width = Math.max(2, poles) * grid.pole;
+    return {
+      id:device.id, tag:device.tag, name:device.label, part:device.part, kind:spec.kind || 'breaker',
+      brand:spec.brand || '', sku:spec.sku || '', rating, poles, phase, label,
+      width, height:grid.body, x:0, y:0, manual:false,
+      labelWidth:Math.max(textWidth(device.tag,12,true), textWidth(label,10), textWidth(phase,10)) + 10,
+    };
+  }
+
+  // Ручные положения сохраняются, но не создают наложений: подписи и аппараты расходятся.
+  function separate(nodes) {
+    const list = [...nodes].sort((a,b) => a.y - b.y || a.x - b.x);
+    for (let round = 0; round < 40; round++) {
+      let moved = false;
+      for (let i = 0; i < list.length; i++) {
+        for (let j = i+1; j < list.length; j++) {
+          const a = list[i], b = list[j];
+          const pad = 10;
+          const overlapX = a.x < b.x + b.width + b.labelWidth + pad && b.x < a.x + a.width + a.labelWidth + pad;
+          const overlapY = a.y < b.y + b.height + pad && b.y < a.y + a.height + pad;
+          if (!(overlapX && overlapY)) continue;
+          // Двигаем вниз менее приоритетный узел: ручной остаётся на месте.
+          const [fix, move] = a.manual && !b.manual ? [a,b] : [b,a];
+          move.y = fix.y + fix.height + grid.rowGap;
+          moved = true;
+          if (move === a) { list[i]=move; list[j]=fix; }
+        }
+      }
+      list.sort((p,q) => p.y - q.y || p.x - q.x);
+      if (!moved) break;
+    }
+    return nodes;
+  }
+
   function layout(project) {
     const depth = depths(project);
     const columns = new Map();
     for (const device of project.devices) {
       const key = depth.get(device.id);
       if (!columns.has(key)) columns.set(key, []);
-      columns.get(key).push(device);
+      columns.get(key).push(nodeOf(device, project));
+    }
+    const inletList = project.inlets || (project.inlet ? [project.inlet] : []);
+    const inletNodes = inletList.map((inlet, index) => {
+      const cores = M.inletCores(project, inlet);
+      const id = index ? '__inlet' + (index + 1) : '__inlet';
+      return {
+        id, tag:index ? 'ВВОД ' + (index + 1) : 'ВВОД', label:inlet.title, part:'inlet', kind:'inlet',
+        brand:'', sku:'', rating:inlet.system, poles:1, phase:'',
+        width:Math.max(60, cores.length * 26), height:grid.body + 8, cores,
+        x:grid.left, y:grid.top, manual:!!project.diagram?.[id],
+        cable:inlet.cable, system:inlet.system, title:inlet.title,
+        labelWidth:Math.max(textWidth('ВВОД',12,true), textWidth(inlet.system,10), textWidth(inlet.cable.mark,10))+10,
+      };
+    });
+
+    const ordered = [...columns.keys()].sort((a,b) => a - b);
+    // Барцентрическая сортировка: меньше пересечений связей между колонками.
+    for (const key of ordered) {
+      const list = columns.get(key);
+      list.sort((a,b) => a.y - b.y || a.tag.localeCompare(b.tag));
     }
     const nodes = [];
-    let width = grid.left, columnIndex = 0;
-    const cores = project.inlet ? M.inletCores(project) : [];
-    if (project.inlet) {
-      // Ввод стоит отдельной колонкой слева, чтобы связи читались сверху вниз.
-      nodes.push({ id:'__inlet', tag:'ВВОД', label:project.inlet.cable.mark, part:'inlet', kind:'inlet',
-        brand:'', sku:'', rating:project.inlet.system, poles:1, phase:'',
-        x:grid.left, y:grid.top, width:Math.max(60, cores.length * 26), height:grid.body, cores,
-        cable:project.inlet.cable });
-      width = Math.max(width, grid.left + Math.max(60, cores.length * 26) + 40);
-      columnIndex = 1;
-    }
-    for (const key of [...columns.keys()].sort((a, b) => a - b)) {
-      const list = columns.get(key).sort((a, b) => a.row - b.row || a.slot - b.slot || a.tag.localeCompare(b.tag));
-      // Высокая группа переносится в соседнюю полосу, чтобы схема читалась на экране.
-      for (let start = 0; start < Math.max(1, list.length); start += grid.maxRows) {
-      const chunk = list.slice(start, start + grid.maxRows);
+    let x = grid.left;
+    if (inletNodes.length) {
       let y = grid.top;
-      const x = grid.left + columnIndex * grid.column;
-      columnIndex++;
-      for (const device of chunk) {
-        const spec = catalog.devices[device.part] || {};
-        const poles = polesOf(spec);
-        const manual = project.diagram?.[device.id];
-        const node = {
-          id: device.id, tag: device.tag, label: device.label, part: device.part,
-          kind: spec.kind || 'breaker', brand: spec.brand || '', sku: spec.sku || '',
-          rating: ratingOf(spec), poles, phase: device.phase || '',
-          x: manual ? manual.x : x, y: manual ? manual.y : y,
-          width: Math.max(2, poles) * grid.pole, height: grid.body,
-        };
+      for (const node of inletNodes) {
+        node.x = x;
+        node.y = y;
         nodes.push(node);
-        y += grid.body + grid.rowGap;
-        width = Math.max(width, node.x + node.width + grid.column * 0.55);
+        y += node.height + grid.rowGap;
       }
+      x = grid.left + Math.max(...inletNodes.map(node => node.width + node.labelWidth + grid.pad), grid.column);
+    }
+    const source = inletNodes;
+    for (const key of ordered) {
+      const list = columns.get(key);
+      for (let start = 0; start < Math.max(1, list.length); start += grid.maxRows) {
+        const chunk = list.slice(start, start + grid.maxRows);
+        const previous = nodes.length ? nodes.filter(node => node.x + node.width < x + 1) : source;
+        if (previous.length) {
+          const centre = node => {
+            const near = project.links
+              .filter(link => link.a.device === node.id || link.b.device === node.id)
+              .map(link => previous.find(other => other.id === (link.a.device === node.id ? link.b.device : link.a.device)))
+              .filter(Boolean);
+            return near.length ? near.reduce((sum,item)=>sum+item.y,0)/near.length : Number.POSITIVE_INFINITY;
+          };
+          chunk.sort((a,b) => {
+            const ca = centre(a), cb = centre(b);
+            if (Number.isFinite(ca) || Number.isFinite(cb)) return (ca - cb) || a.tag.localeCompare(b.tag);
+            return a.tag.localeCompare(b.tag);
+          });
+        }
+        let y = grid.top;
+        for (const node of chunk) {
+          node.x = x;
+          node.y = y;
+          const manual = project.diagram?.[node.id];
+          if (manual) { node.x = manual.x; node.y = manual.y; node.manual = true; }
+          nodes.push(node);
+          y += node.height + grid.rowGap;
+        }
+        let columnWidth = 0;
+        for (const node of chunk) columnWidth = Math.max(columnWidth, node.width + grid.pad + node.labelWidth);
+        x += Math.max(grid.column, columnWidth) + grid.gutter;
       }
     }
+
+    // Ручной сдвиг вводных блоков.
+    for (const node of inletNodes) {
+      if (project.diagram?.[node.id]) {
+        node.x = project.diagram[node.id].x;
+        node.y = project.diagram[node.id].y;
+      }
+    }
+    separate(nodes);
     const byId = new Map(nodes.map(node => [node.id, node]));
-    const inletWires = (project.inlet?.connections || []).map((connection, index) => {
-      const source = byId.get('__inlet'), target = byId.get(connection.device);
-      if (!source || !target) return null;
-      const ax = source.x + 13 + index * 26, ay = source.y + source.height;
-      const bx = target.x + target.width / 2, by = target.y;
-      const busY = Math.min(ay, by) - 26;
-      const points = ax === bx && ay <= by ? [{x:ax,y:ay},{x:ax,y:by}] : [{x:ax,y:ay},{x:ax,y:busY},{x:bx,y:busY},{x:bx,y:by}];
-      return { id:'inlet-'+connection.core, tag:'Ввод '+connection.core, phase:connection.core, section:project.inlet.cable.section, points,
-        from:'__inlet', to:connection.device };
+
+    // Каналы: горизонтальные полосы в промежутках и вертикальные проходы между колонками.
+    const lanes = [], channels = [];
+    const rangesOverlap = (a1,a2,b1,b2) => Math.min(a2,b2) > Math.max(a1,b1);
+    function laneFor(x1, x2, fromY) {
+      let y = fromY;
+      for (let step = 0; step < 14; step++) {
+        const conflict = lanes.some(lane => Math.abs(lane.y - y) < 9 &&
+          rangesOverlap(Math.min(x1,x2)-4, Math.max(x1,x2)+4, lane.x1, lane.x2));
+        if (!conflict) break;
+        y += 9;
+      }
+      lanes.push({y, x1:Math.min(x1,x2), x2:Math.max(x1,x2)});
+      return y;
+    }
+    function channelFor(base, y1, y2) {
+      let x = base;
+      for (let step = 0; step < 7; step++) {
+        const conflict = channels.some(channel => Math.abs(channel.x - x) < 8 &&
+          rangesOverlap(Math.min(y1,y2)-4, Math.max(y1,y2)+4, channel.y1, channel.y2));
+        if (!conflict) break;
+        x -= 9;
+      }
+      channels.push({x, y1:Math.min(y1,y2), y2:Math.max(y1,y2)});
+      return Math.max(8, x);
+    }
+    function route(ax, exitY, target, extra = {}) {
+      // Разные жилы входят в аппарат в разные точки, чтобы линии не слипались.
+      const entryY = extra.entryY ?? target.y + target.height / 2;
+      const laneY = laneFor(ax, target.x - 18, exitY + 14);
+      const chX = channelFor(target.x - 18, laneY, entryY);
+      const points = [{x:ax,y:exitY},{x:ax,y:laneY},{x:chX,y:laneY},{x:chX,y:entryY},{x:target.x,y:entryY}];
+      return {...extra, points, lane:laneY, channel:chX};
+    }
+
+    const inletWires = inletList.flatMap((inlet, inletIndex) => {
+      const sourceId = inletIndex ? '__inlet' + (inletIndex + 1) : '__inlet';
+      const cores = M.inletCores(project, inlet);
+      return (inlet.connections || []).map((connection, index) => {
+        const source = byId.get(sourceId), target = byId.get(connection.device);
+        if (!source || !target) return null;
+        const ax = source.x + 13 + index * 26;
+        const core = cores.find(item => item.name === connection.core);
+        return route(ax, source.y + source.height, target, {
+          id:'inlet-' + inletIndex + '-' + connection.core,
+          tag:'Ввод ' + (inletIndex ? (inletIndex + 1) + ' · ' : '') + connection.core,
+          phase:connection.core,
+          section:core ? core.section : inlet.cable.section, from:sourceId, to:connection.device,
+          entryY:target.y + 14 + (index % Math.max(1, target.poles || 1)) * 9,
+        });
+      });
     }).filter(Boolean);
     const wires = [...inletWires, ...project.links.map(link => {
       const a = byId.get(link.a.device), b = byId.get(link.b.device);
-      const ax = a.x + a.width / 2, ay = a.y + a.height, bx = b.x + b.width / 2, by = b.y;
-      const busY = Math.min(ay, by) - 26;
-      const points = ax === bx && ay <= by
-        ? [{ x: ax, y: ay }, { x: ax, y: by }]
-        : [{ x: ax, y: ay }, { x: ax, y: busY }, { x: bx, y: busY }, { x: bx, y: by }];
-      return { id: link.id, tag: link.tag, phase: link.phase || '', section: link.section, points,
-        from: link.a.device, to: link.b.device };
-    })];
-    const height = Math.max(...nodes.map(node => node.y + node.height + 70), grid.top + 160);
-    return { nodes, wires, width: Math.ceil(width + 40), height: Math.ceil(height), columns: columns.size };
+      if (!a || !b) return null;
+      return route(a.x + a.width / 2, a.y + a.height, b, {
+        id:link.id, tag:link.tag, phase:link.phase || '', section:link.section,
+        from:link.a.device, to:link.b.device,
+      });
+    }).filter(Boolean)];
+
+    const maxX = Math.max(...nodes.map(node => node.x + node.width + node.labelWidth + 20), grid.left + grid.column);
+    const height = Math.max(...nodes.map(node => node.y + node.height + 60), grid.top + 160);
+    return {nodes, wires, width:Math.ceil(maxX + 20), height:Math.ceil(height), columns:columns.size, inlet:inletNodes.length > 0};
   }
 
   // --- Графические обозначения -------------------------------------------------
   function contact(x, top, bottom, kind) {
     const g = el('g');
-    const gapTop = top + 12, gapBottom = bottom - 12;
-    g.append(el('line', { x1: x, y1: top, x2: x, y2: gapTop, class: 'ld-line' }),
-      el('line', { x1: x, y1: gapBottom, x2: x, y2: bottom, class: 'ld-line' }),
-      el('circle', { cx: x, cy: gapTop, r: 2.2, class: 'ld-node' }),
-      el('circle', { cx: x, cy: gapBottom, r: 2.2, class: 'ld-node' }),
-      el('line', { x1: x, y1: gapTop, x2: x + (kind === 'contactor' ? 7 : 5), y2: gapBottom, class: 'ld-contact' }));
+    const gapTop = top + 14, gapBottom = bottom - 14;
+    g.append(el('line', { x1:x, y1:top, x2:x, y2:gapTop, class:'ld-line' }),
+      el('line', { x1:x, y1:gapBottom, x2:x, y2:bottom, class:'ld-line' }),
+      el('circle', { cx:x, cy:gapTop, r:2.4, class:'ld-node' }),
+      el('circle', { cx:x, cy:gapBottom, r:2.4, class:'ld-node' }),
+      el('line', { x1:x, y1:gapTop, x2:x + (kind === 'contactor' ? 8 : 6), y2:gapBottom, class:'ld-contact' }));
     if (kind === 'contactor') {
-      // Катушка контактора: полуокружность по ГОСТ 2.756.
-      g.append(el('path', { d: `M${x + 9} ${(gapTop + gapBottom) / 2 - 7} a7 7 0 0 1 0 14`, class: 'ld-coil' }));
+      g.append(el('path', { d:`M${x+10} ${(gapTop+gapBottom)/2-7} a7 7 0 0 1 0 14`, class:'ld-coil' }));
     }
     return g;
   }
 
-  // Тепловой расцепитель — прямоугольник, электромагнитный — короткая дуга.
   function releases(x, top, bottom) {
     const mid = (top + bottom) / 2;
     const g = el('g');
-    g.append(el('rect', { x: x - 17, y: mid - 8, width: 7, height: 9, class: 'ld-release' }),
-      el('path', { d: `M${x - 17} ${mid + 2} q5 4 10 0`, class: 'ld-release' }));
+    g.append(el('rect', { x:x-18, y:mid-9, width:7, height:9, class:'ld-release' }),
+      el('path', { d:`M${x-18} ${mid+1} q5 4 10 0`, class:'ld-release' }));
     return g;
   }
 
   function busBar(node) {
     const g = el('g');
     const y = node.y + node.height / 2;
-    g.append(el('rect', { x: node.x, y, width: node.width, height: 7, class: 'ld-bus' }));
+    g.append(el('rect', { x:node.x, y, width:node.width, height:7, class:'ld-bus' }));
     for (let x = node.x; x < node.x + node.width; x += 9) {
-      g.append(el('line', { x1: x, y1: y + 7, x2: x + 4, y2: y, class: 'ld-hatch' }));
+      g.append(el('line', { x1:x, y1:y+7, x2:x+4, y2:y, class:'ld-hatch' }));
     }
     return g;
   }
 
   function symbolOf(node) {
-    const g = el('g', { 'data-line-node': node.id, class: 'ld-node-group' });
+    const g = el('g', { 'data-line-node':node.id, class:'ld-node-group' });
     const top = node.y, bottom = node.y + node.height;
     if (node.kind === 'inlet') {
-      // Ввод: жилы кабеля с цветом и обозначением.
       node.cores.forEach((core, index) => {
         const x = node.x + 13 + index * 26;
-        g.append(el('line', { x1: x, y1: top, x2: x, y2: top + node.height, class: 'ld-line' }),
-          el('circle', { cx: x, cy: top + 12, r: 3.4, fill: core.color, stroke: '#1d3444', 'stroke-width': '1' }),
-          el('text', { x: x, y: top + node.height + 12, 'text-anchor': 'middle', class: 'ld-spec' }, core.label));
+        g.append(el('line', { x1:x, y1:top, x2:x, y2:bottom, class:'ld-line' }),
+          el('circle', { cx:x, cy:top + 12, r:3.4, fill:core.color, stroke:'#1d3444', 'stroke-width':'1' }),
+          el('text', { x:x, y:top - 6, 'text-anchor':'middle', class:'ld-spec' }, core.label));
       });
-      g.append(el('rect', { x: node.x - 4, y: top + node.height / 2 - 3, width: node.width + 8, height: 6, class: 'ld-bus' }));
+      g.append(el('rect', { x:node.x - 4, y:top + node.height / 2 - 3, width:node.width + 8, height:6, class:'ld-bus' }));
       return g;
     }
     if (node.kind === 'busbar' || node.kind === 'terminal') {
@@ -182,30 +309,30 @@ const StudioLine = (() => {
     }
     if (node.kind === 'meter') {
       const cx = node.x + node.width / 2;
-      g.append(el('rect', { x: node.x, y: top + 6, width: node.width, height: node.height - 12, class: 'ld-box' }),
-        el('line', { x1: node.x, y1: top, x2: node.x, y2: top + 6, class: 'ld-line' }),
-        el('line', { x1: node.x + node.width, y1: top, x2: node.x + node.width, y2: top + 6, class: 'ld-line' }),
-        el('text', { x: cx, y: top + node.height / 2 + 4, 'text-anchor': 'middle', class: 'ld-glyph' }, 'Wh'));
+      g.append(el('rect', { x:node.x, y:top + 6, width:node.width, height:node.height - 12, class:'ld-box' }),
+        el('line', { x1:node.x, y1:top, x2:node.x, y2:top + 6, class:'ld-line' }),
+        el('line', { x1:node.x + node.width, y1:top, x2:node.x + node.width, y2:top + 6, class:'ld-line' }),
+        el('text', { x:cx, y:top + node.height / 2 + 4, 'text-anchor':'middle', class:'ld-glyph' }, 'Wh'));
       return g;
     }
     if (node.kind === 'spd') {
       const cx = node.x + node.width / 2;
-      g.append(el('line', { x1: cx, y1: top, x2: cx, y2: top + 18, class: 'ld-line' }),
-        el('rect', { x: cx - 7, y: top + 18, width: 14, height: 18, class: 'ld-box' }),
-        el('path', { d: `M${cx - 4} ${top + 33} l4 -10`, class: 'ld-contact' }),
-        el('line', { x1: cx, y1: top + 36, x2: cx, y2: top + 52, class: 'ld-line' }),
-        el('line', { x1: cx - 7, y1: top + 52, x2: cx + 7, y2: top + 52, class: 'ld-line' }),
-        el('line', { x1: cx - 4, y1: top + 57, x2: cx + 4, y2: top + 57, class: 'ld-line' }),
-        el('line', { x1: cx - 1.5, y1: top + 62, x2: cx + 1.5, y2: top + 62, class: 'ld-line' }));
+      g.append(el('line', { x1:cx, y1:top, x2:cx, y2:top + 18, class:'ld-line' }),
+        el('rect', { x:cx - 7, y:top + 18, width:14, height:18, class:'ld-box' }),
+        el('path', { d:`M${cx-4} ${top+33} l4 -10`, class:'ld-contact' }),
+        el('line', { x1:cx, y1:top + 36, x2:cx, y2:top + 52, class:'ld-line' }),
+        el('line', { x1:cx - 7, y1:top + 52, x2:cx + 7, y2:top + 52, class:'ld-line' }),
+        el('line', { x1:cx - 4, y1:top + 57, x2:cx + 4, y2:top + 57, class:'ld-line' }),
+        el('line', { x1:cx - 1.5, y1:top + 62, x2:cx + 1.5, y2:top + 62, class:'ld-line' }));
       return g;
     }
     if (node.kind === 'relay') {
       const cx = node.x + node.width / 2;
-      g.append(el('line', { x1: cx, y1: top, x2: cx, y2: top + 12, class: 'ld-line' }),
-        el('rect', { x: cx - 11, y: top + 12, width: 22, height: 26, class: 'ld-box' }),
-        el('text', { x: cx, y: top + 30, 'text-anchor': 'middle', class: 'ld-glyph' }, 'K'),
-        el('line', { x1: cx, y1: top + 38, x2: cx, y2: top + 52, class: 'ld-line' }),
-        el('line', { x1: cx - 6, y1: top + 52, x2: cx + 6, y2: top + 52, class: 'ld-line' }));
+      g.append(el('line', { x1:cx, y1:top, x2:cx, y2:top + 12, class:'ld-line' }),
+        el('rect', { x:cx - 11, y:top + 12, width:22, height:26, class:'ld-box' }),
+        el('text', { x:cx, y:top + 30, 'text-anchor':'middle', class:'ld-glyph' }, 'K'),
+        el('line', { x1:cx, y1:top + 38, x2:cx, y2:top + 52, class:'ld-line' }),
+        el('line', { x1:cx - 6, y1:top + 52, x2:cx + 6, y2:top + 52, class:'ld-line' }));
       return g;
     }
     const width = Math.max(1, node.poles) * grid.pole;
@@ -215,89 +342,155 @@ const StudioLine = (() => {
       if (node.kind === 'breaker' || node.kind === 'rcbo') g.append(releases(x, top, bottom));
     }
     if (node.kind === 'rcd' || node.kind === 'rcbo') {
-      // Дифференциальная защита: пунктирная рамка и знак Δ.
-      g.append(el('rect', { x: node.x - 6, y: top + 2, width, height: node.height - 4, class: 'ld-diff' }),
-        el('text', { x: node.x + node.width - 2, y: top + 14, class: 'ld-glyph' }, 'Δ'));
+      g.append(el('rect', { x:node.x - 6, y:top + 2, width, height:node.height - 4, class:'ld-diff' }),
+        el('text', { x:node.x + node.width - 2, y:top + 16, class:'ld-glyph' }, 'Δ'));
     }
     return g;
   }
 
+  // Подписи справа от аппарата: не попадают под вертикальные проводники.
   function labelsOf(node) {
-    const g = el('g', { class: 'ld-labels' });
-    g.append(el('text', { x: node.x, y: node.y - 22, class: 'ld-tag' }, node.tag),
-      el('text', { x: node.x, y: node.y - 10, class: 'ld-spec' },
-        [node.rating, node.poles + 'P'].filter(Boolean).join(' · ')));
-    if (node.phase) g.append(el('text', { x: node.x + node.width + 6, y: node.y + 16, class: 'ld-phase' }, node.phase));
-    if ((node.rating || node.sku)) g.append(el('text', { x: node.x, y: node.y + node.height + 16, class: 'ld-spec' }, node.rating || node.sku));
-    if (node.cable) g.append(el('text', { x: node.x, y: node.y + node.height + 30, class: 'ld-spec' },
-      node.cable.mark + ' ' + node.cable.cores + '×' + String(node.cable.section).replace('.', ',') + ' мм²'));
+    const g = el('g', { class:'ld-labels' });
+    const x = node.x + node.width + 9;
+    g.append(el('text', { x, y:node.y + 17, class:'ld-tag' }, node.tag),
+      el('text', { x, y:node.y + 31, class:'ld-spec' }, [node.label, node.phase].filter(Boolean).join(' · ')));
+    if (node.kind === 'inlet') {
+      g.append(el('text', { x, y:node.y + 45, class:'ld-spec' },
+        node.cable.mark + ' ' + node.cable.cores + '×' + String(node.cable.section).replace('.', ',') + ' мм²'));
+      g.append(el('text', { x, y:node.y + 57, class:'ld-spec' }, node.system));
+    } else if (node.sku) {
+      g.append(el('text', { x, y:node.y + 45, class:'ld-post' }, node.sku));
+    }
     return g;
   }
 
   const styles = `
-    .ld-line{stroke:#1d3444;stroke-width:1.5;fill:none}
-    .ld-contact{stroke:#1d3444;stroke-width:1.6;fill:none}
-    .ld-node{fill:#fff;stroke:#1d3444;stroke-width:1.3}
-    .ld-box{fill:#fff;stroke:#1d3444;stroke-width:1.5}
-    .ld-coil{fill:none;stroke:#1d3444;stroke-width:1.4}
-    .ld-release{fill:none;stroke:#1d3444;stroke-width:1.2}
-    .ld-diff{fill:none;stroke:#1d3444;stroke-width:1.1;stroke-dasharray:5 3}
-    .ld-bus{fill:#1d3444;stroke:none}.ld-hatch{stroke:#1d3444;stroke-width:1.2}
-    .ld-wire{fill:none;stroke:#1d3444;stroke-width:1.5}
+    .ld-line{stroke:#1d3444;stroke-width:1.3;fill:none}
+    .ld-contact{stroke:#1d3444;stroke-width:1.5;fill:none}
+    .ld-node{fill:#fff;stroke:#1d3444;stroke-width:1.2}
+    .ld-box{fill:#fff;stroke:#1d3444;stroke-width:1.3}
+    .ld-coil{fill:none;stroke:#1d3444;stroke-width:1.3}
+    .ld-release{fill:none;stroke:#1d3444;stroke-width:1.1}
+    .ld-diff{fill:none;stroke:#1d3444;stroke-width:1;stroke-dasharray:5 3}
+    .ld-bus{fill:#1d3444;stroke:none}.ld-hatch{stroke:#1d3444;stroke-width:1.1}
+    .ld-wire{fill:none;stroke:#1d3444;stroke-width:1.25}
     .ld-wire.manual{stroke-dasharray:6 3}
     .ld-tag{fill:#10293a;font:bold 12px Arial,sans-serif}
     .ld-spec{fill:#3c5768;font:10px Arial,sans-serif}
     .ld-phase{fill:#0e6b78;font:bold 10px Arial,sans-serif}
     .ld-glyph{fill:#1d3444;font:bold 11px Arial,sans-serif}
-    .ld-wire-label{fill:#1f3d4f;font:9px Arial,sans-serif}
+    .ld-wire-label{fill:#1f3d4f;font:8px Arial,sans-serif;paint-order:stroke;stroke:#fff;stroke-width:2.4px}
     .ld-post{fill:#7d95a5;font:9px Arial,sans-serif}
-    .ld-frame{fill:#fff;stroke:#8ba1b0;stroke-width:1.5}
-    .ld-title{fill:#10293a;font:bold 13px Arial,sans-serif}
-    .ld-caption{fill:#41607a;font:10px Arial,sans-serif}
-    .ld-node-group.selected .ld-box,.ld-node-group.selected .ld-contact{stroke:#087585}`;
+    .ld-frame{fill:#fff;stroke:#22384a;stroke-width:.5}
+    .ld-frame-thin{fill:none;stroke:#22384a;stroke-width:.28}
+    .ld-sheet-text{fill:#22384a;font:2.6px Arial,sans-serif}
+    .ld-sheet-text.bold{font-weight:bold}
+    .ld-title{fill:#10293a;font:bold 3.6px Arial,sans-serif}
+    .ld-node-group.selected .ld-box,.ld-node-group.selected .ld-contact{stroke:#087585}
+    .ld-node-group{cursor:move}`;
+
+  function svgPainter(stage, scalePx = MM) {
+    const css = {size:1.6, anchor:'start', bold:false};
+    const style = o => (o.bold ? 'font-weight:bold;' : '') + 'fill:#22384a;' +
+      'font-size:' + (o.size ?? css.size) + 'px;font-family:Arial,sans-serif';
+    return {
+      line:(x1,y1,x2,y2,w=.35) => stage.append(el('line', { x1:x1*scalePx, y1:y1*scalePx, x2:x2*scalePx, y2:y2*scalePx,
+        stroke:'#22384a', 'stroke-width':w*scalePx, 'stroke-linecap':'square' })),
+      rect:(x,y,w,h,o={}) => stage.append(el('rect', { x:x*scalePx, y:y*scalePx, width:w*scalePx, height:h*scalePx,
+        fill:o.fill ?? 'none', stroke:'#22384a', 'stroke-width':(o.width ?? .35)*scalePx,
+        'stroke-dasharray':o.dash ? o.dash.map(v => v*scalePx).join(' ') : undefined })),
+      text:(value,x,y,o={}) => {
+        const size = o.size ?? css.size, anchor = o.anchor ?? css.anchor;
+        const node = el('text', { x:x*scalePx, y:y*scalePx, style:style({size:size*scalePx,bold:o.bold}),
+          'text-anchor':anchor === 'middle' ? 'middle' : anchor === 'end' ? 'end' : 'start' }, value);
+        stage.append(node);
+        return node;
+      },
+    };
+  }
+
+  // Параметры листа: формат, ориентация, масштаб.
+  function sheetOf(project, options = {}) {
+    const info = S.normalize(project.sheet ? {...project.sheet, ...options.sheet} : options.sheet);
+    const content = S.contentBox(info.format, info.orientation);
+    const model = options.model || layout(project);
+    // Один условный шаг схемы ≈ 0,5 мм на листе при масштабе 1:1.
+    const nominal = 0.5 / info.scale;
+    const fit = Math.min(content.width / Math.max(1, model.width), content.height / Math.max(1, model.height));
+    const k = Math.min(nominal, fit);
+    const actual = Math.max(1, Math.round(0.5 / k));
+    const w = k * model.width, h = k * model.height;
+    return { info, content, model, k, actual,
+      x: content.x + (content.width - w) / 2,
+      y: content.y + (content.height - h) / 2,
+      width: w, height: h };
+  }
 
   function draw(target, project, options = {}) {
     const model = layout(project);
-    const stage = el('g', { class: 'ld-stage' });
+    const sheet = sheetOf(project, {...options, model});
+    const stage = el('g', { class:'ld-stage' });
     stage.append(el('style', {}, styles));
-    stage.append(el('rect', { x: 20, y: 42, width: model.width - 30, height: model.height - 52, class: 'ld-frame' }));
-    stage.append(el('text', { x: 34, y: 64, class: 'ld-title' },
-      'Однолинейная схема · ' + project.title));
-    stage.append(el('text', { x: 34, y: 79, class: 'ld-caption' },
-      'ГОСТ 2.702-2011 · обозначения по ГОСТ 2.755-87 · позиции по ГОСТ 2.710-81'));
+
+    // Лист и основная надпись в миллиметрах.
+    const page = el('g');
+    const painter = svgPainter(page);
+    S.frame(painter, {...sheet.info, title:project.title, subtitle:'Однолинейная схема щита',
+      scale:sheet.actual, sheet:1, sheets:1});
+    stage.append(page);
+
+    // Чертеж схемы.
+    const content = el('g', { transform:`translate(${sheet.x*MM} ${sheet.y*MM}) scale(${sheet.k*MM})` });
     for (const wire of model.wires) {
       const points = wire.points.map(point => point.x + ',' + point.y).join(' ');
-      stage.append(el('polyline', { points, class: 'ld-wire', 'data-line-wire': wire.id }));
-      const label = wire.points[Math.ceil((wire.points.length - 1) / 2)];
-      const text = [wire.tag, wire.phase, wire.section ? wire.section + ' мм²' : ''].filter(Boolean).join(' · ');
-      stage.append(el('text', { x: label.x + 4, y: label.y - 5, class: 'ld-wire-label' }, text));
+      content.append(el('polyline', { points, class:'ld-wire', 'data-line-wire':wire.id }));
+      const label = wire.points[2] || wire.points[1];
+      const inletWire = String(wire.id).startsWith('inlet-');
+      const value = inletWire
+        ? [wire.phase, wire.section ? wire.section + ' мм²' : ''].filter(Boolean).join(' · ')
+        : [wire.tag, wire.phase, wire.section ? wire.section + ' мм²' : ''].filter(Boolean).join(' · ');
+      // Жилы ввода подписываем вдоль вертикального канала: пять горизонтальных подписей слипаются.
+      // Жилы ввода подписываем вдоль своей вертикали у ввода: пять горизонтальных подписей слипаются.
+      const sourcePoint = wire.points[0];
+      content.append(inletWire
+        ? el('text', { x:sourcePoint.x + 5, y:sourcePoint.y + 26, class:'ld-wire-label', 'text-anchor':'end',
+            transform:'rotate(-90 ' + (sourcePoint.x + 5) + ' ' + (sourcePoint.y + 26) + ')' }, value)
+        : el('text', { x:label.x + 4, y:label.y - 4, class:'ld-wire-label' }, value));
+      content.append(el('circle', { cx:wire.points.at(-1).x, cy:wire.points.at(-1).y, r:2.2, class:'ld-node' }));
     }
     for (const node of model.nodes) {
-      const group = el('g', { class: 'ld-node-group' + (options.selected === node.id ? ' selected' : '') });
+      const group = el('g', { class:'ld-node-group' + (options.selected === node.id ? ' selected' : ''), 'data-node':node.id });
       group.append(symbolOf(node), labelsOf(node));
       group.setAttribute('tabindex', '0');
       group.setAttribute('role', 'button');
       group.setAttribute('aria-label', node.tag + ' ' + (node.rating || node.kind));
-      stage.append(group);
+      content.append(group);
     }
-    stage.append(el('text', { x: 34, y: model.height - 8, class: 'ld-post' },
-      'Расчётная схема по соединениям проекта. Проверку и подпись выполняет проектировщик.'));
+    stage.append(content);
     target.replaceChildren(stage);
-    return model;
+    return {...model, sheet};
   }
 
-  function toSvg(project) {
+  function sheetSize(project, options = {}) {
+    const size = S.size(project.sheet?.format || options.format, project.sheet?.orientation || options.orientation);
+    return { width:size.width * MM, height:size.height * MM };
+  }
+
+  function toSvg(project, options = {}) {
     const model = layout(project);
-    const svg = el('svg', { xmlns: ns, width: model.width, height: model.height,
-      viewBox: '0 0 ' + model.width + ' ' + model.height, role: 'img' });
+    const sheet = sheetOf(project, {...options, model});
+    const px = sheetSize(project, {format:sheet.info.format, orientation:sheet.info.orientation});
+    const svg = el('svg', { xmlns:ns, width:Math.round(px.width), height:Math.round(px.height),
+      viewBox:'0 0 ' + px.width + ' ' + px.height, role:'img' });
     svg.append(el('title', {}, 'Однолинейная схема · ' + project.title));
-    const holder = el('g');
-    draw(holder, project, {});
+    const holder = document.createElementNS(ns, 'g');
+    draw(holder, project, options);
     svg.append(...holder.firstChild.childNodes);
-    return { xml: '<?xml version="1.0" encoding="UTF-8"?>\n' + new XMLSerializer().serializeToString(svg), width: model.width, height: model.height };
+    return { xml:'<?xml version="1.0" encoding="UTF-8"?>\n' + new XMLSerializer().serializeToString(svg),
+      width:sheet.info.width, height:sheet.info.height, sheet:sheet.info };
   }
 
-  return { grid, layout, draw, toSvg, polesOf, styles };
+  return { grid, layout, draw, toSvg, sheetOf, sheetSize, polesOf, ratingOf, textWidth, styles };
 })();
 
 if (typeof module !== 'undefined') module.exports = StudioLine;
