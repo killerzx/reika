@@ -340,8 +340,8 @@ const RailEditor = (() => {
           contact.append(svg('circle',{cx:core.x,cy:core.y,r:7,fill:core.color,class:'inlet-terminal'}));
           contact.append(svg('circle',{cx:core.x,cy:core.y,r:3.2,class:'inlet-terminal-hole'}));
           contact.append(svg('text',{x:core.x,y:core.y-10,class:'inlet-core-name','text-anchor':'middle'},core.label));
-          contact.append(svg('text',{x:core.x+10,y:core.y+3,class:'inlet-section'},
-            String(core.section).replace('.',',')+(core.manual?'':' авто')));
+          contact.append(svg('text',{x:core.x+9,y:core.y+3,class:'inlet-section'},
+            String(core.section).replace('.',',')+' мм²'));
           group.append(contact);
           if(core.points){
             group.append(svg('polyline',{points:core.points.map(pt=>pt.x+','+pt.y).join(' '),class:'inlet-wire',

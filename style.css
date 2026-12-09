@@ -186,6 +186,6 @@ output:empty{display:none}
 .inlet-junction{stroke:#12303f;stroke-width:.8;pointer-events:none}
 .inlet-stub{stroke:#b2632a;stroke-width:1.6;stroke-dasharray:2 2}
 .inlet-hint{fill:#8a3b12;font:bold 11px Arial,sans-serif}
-.inlet-section{font-size:7.5px;paint-order:stroke;stroke:#f7fbfd;stroke-width:2.2px;pointer-events:none}
+.inlet-section{font-size:7px;paint-order:stroke;stroke:#f7fbfd;stroke-width:2.2px;pointer-events:none}
 .inlet-caption{font-size:10px}
 .inlet-sub{font-size:8px}
