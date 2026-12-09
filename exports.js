@@ -27,6 +27,56 @@ const StudioExports = (() => {
     return check.pairs ? 'Проверка полная, найдено наложений: '+check.pairs : 'Проверка полная, наложений нет';
   }
 
+  function multiModule() {
+    try { return typeof module === 'undefined' ? (globalThis.StudioMulti || null) : require('./multi.js'); }
+    catch { return null; }
+  }
+
+  function boardTable(p) {
+    const Multi = multiModule();
+    return [['Обозначение','Название','Место установки','Сеть','Аппаратов','Линий','Нагрузка с нижестоящими, Вт','Позиция X','Позиция Y'],
+      ...M.allBoards(p).map(board => [board.designation, board.title, board.location || '',
+        board.supply === undefined ? '—' : (M.supplyNames[board.supply] || board.supply), board.devices.length,
+        (board.lines || []).length, Multi ? Math.round(Multi.downstreamPower(p, board.id)) : '—',
+        board.position.x, board.position.y])];
+  }
+
+  function boardLinkTable(p) {
+    const Multi = multiModule();
+    const byId = new Map(M.allBoards(p).map(board => [board.id, board]));
+    return [['Маркировка','Откуда','Куда','Фаз','Кабель','Сечение, мм²','Длина, м','Ток, А','ΔU, %','Проверка'],
+      ...(p.boardLinks || []).map(link => {
+        const report = Multi ? Multi.linkReport(p, link) : null;
+        const from = byId.get(link.from.board), to = byId.get(link.to.board);
+        const label = (board, endpoint) => board.designation + ' · ' + (board.devices.find(d => d.id === endpoint.device)?.tag || '') + ' · ' + endpoint.pin;
+        return [link.tag, from ? label(from, link.from) : '', to ? label(to, link.to) : '', link.phases,
+          link.cable.mark, report ? report.section : link.cable.section, link.cable.length,
+          report ? report.load.amps : '', report ? report.drop.percent : '',
+          report ? (report.level === 'critical' ? 'Критично' : report.level === 'warning' ? 'Предупреждение' : report.level === 'nodata' ? 'Нет данных' : 'Норма') : ''];
+      })];
+  }
+
+  // Оборудование с разбивкой по щитам: общая и индивидуальные спецификации.
+  function boardBomTable(p) {
+    const rows = [['Щит','Маркировка','Аппарат','Производитель','Артикул','Модулей','Кол-во','Номиналы']];
+    for (const board of M.allBoards(p)) {
+      for (const part of M.bom(board)) rows.push([board.designation, part.tags.join(', '), part.name, part.brand,
+        part.sku, part.width, part.quantity, part.rating]);
+    }
+    return rows;
+  }
+
+  // Перечень листов комплекта: общая схема проекта и схема каждого щита.
+  function schemeList(p) {
+    const boards = M.allBoards(p);
+    return [['Лист','Содержание'],
+      ['Общая однолинейная схема проекта', 'Щитов ' + boards.length + ', межщитовых связей ' + (p.boardLinks || []).length],
+      ...boards.map((board, index) => ['Однолинейная схема щита ' + board.designation,
+        'Лист ' + (index + 2) + ' · ' + board.title + ' · аппаратов ' + board.devices.length]),
+      ['Спецификация оборудования', 'Общая и по щитам'],
+      ['Кабельный журнал', 'Групповые и межщитовые линии']];
+  }
+
   function records(p,routes) {
     const enclosure = M.catalog.enclosures[p.enclosure];
     const byId = new Map(p.devices.map(device=>[device.id,device]));
@@ -46,7 +96,10 @@ const StudioExports = (() => {
       ['Вводы питания',(p.inlets||(p.inlet?[p.inlet]:[])).length
         ? (p.inlets||[p.inlet]).map(inlet=>inlet.title+': '+inlet.cable.mark+' '+inlet.cable.cores+'×'+String(inlet.cable.section).replace('.',',')+' мм², '+inlet.system).join('; ')
         : 'Не задан'],
-      ['Аппаратов',p.devices.length],['Соединений',p.links.length],
+      ['Щитов',M.allBoards(p).length],
+      ['Аппаратов',M.allBoards(p).reduce((sum,board)=>sum+board.devices.length,0)],
+      ['Соединений',M.allBoards(p).reduce((sum,board)=>sum+board.links.length,0)],
+      ['Межщитовых связей',(p.boardLinks||[]).length],
       ['Проверка наложений',checkStatus],
       ['Порты', 'Обозначения условные. Сверьте клеммы с паспортом конкретного артикула.']];
     const bom = [['Маркировка','Аппарат','Производитель','Артикул','Модулей','Кол-во','Паспортная ширина, мм','Номиналы','Статус данных','Источник'],
@@ -101,6 +154,10 @@ const StudioExports = (() => {
       {name:'Клеммы', widths:[14,32,9,28,40,14,14,34], rows:terminals},
       {name:'Нагрузка по фазам', widths:[16,20,10], rows:loadTable},
       {name:'Кабельный журнал', widths:[26,26,14,15,8,11,11,20,8,12,12,10], rows:lineTable},
+      {name:'Щиты', widths:[16,32,30,22,12,10,26,10,10], rows:boardTable(p)},
+      {name:'Оборудование по щитам', widths:[16,30,22,22,12,10,20,24], rows:boardBomTable(p)},
+      {name:'Комплект схем', widths:[40,80], rows:schemeList(p)},
+      {name:'Межщитовые линии', widths:[14,30,30,8,22,10,10,10,10,16], rows:boardLinkTable(p)},
     ];
   }
 
@@ -598,7 +655,8 @@ const StudioExports = (() => {
       regular: parseFont(options.fonts.regular),
       bold: parseFont(options.fonts.bold ?? options.fonts.regular),
     } : null;
-    const [,bom,wires,mounting,terminals]=records(p,options.routes||[]);
+    const sheets=records(p,options.routes||[]);
+    const [,bom,wires,mounting,terminals,,,boardsSheet,,,linksSheet]=sheets;
     const use = rows => rows.slice(1);
     return writePdf([
       drawingPage(p,options,fonts),
@@ -611,6 +669,10 @@ const StudioExports = (() => {
         use(wires.rows).map(row=>row.slice(0,5)),collisionStatus(options.routes?.check)+'. Порты и длина условные.',fonts),
       ...reportPages(p,'ПАСПОРТНЫЕ КАРТЫ КЛЕММ',[['Аппарат',88],['Модель',150],['Порт',48],['Клемма',118],['Назначение',170],['мм²',44],['Н·м',44]],
         use(terminals.rows).map(row=>row.slice(0,7)),'Заполняется проектировщиком по паспорту изделия. Пустые поля не подтверждены.',fonts),
+      ...reportPages(p,'ЩИТЫ ПРОЕКТА',[['Обозн.',52],['Название',150],['Место',120],['Сеть',72],['Апп.',40],['Вт',58]],
+        use(boardsSheet.rows).map(row=>row.slice(0,6)),'Нагрузка — с учётом нижестоящих щитов.',fonts),
+      ...reportPages(p,'МЕЖЩИТОВЫЕ ЛИНИИ',[['Марка',50],['Откуда',148],['Куда',148],['Ф',24],['Кабель',92],['мм²',34],['м',30],['А',30],['ΔU %',38],['Проверка',58]],
+        use(linksSheet.rows),'Автосечение и проверки — по IEC 60364-5-52.',fonts),
     ],fonts);
   }
 

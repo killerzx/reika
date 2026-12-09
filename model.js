@@ -157,7 +157,9 @@ const Studio = (() => {
     });
   }
 
-  function validate(input) {
+  // --- Один щит ----------------------------------------------------------
+  // Нормализация одного щита. Проект из нескольких щитов собирает validate().
+  function normalizeBoard(input) {
     if (!input || ![1,2].includes(input.version)) throw Error('Формат проекта не поддерживается.');
     let project = input;
     if (input.version === 1) {
@@ -182,11 +184,171 @@ const Studio = (() => {
     }
     const diagram = diagramPositions(project.diagram, devices);
     const lines = linesOf(project.lines, devices);
-    const normalized = {version:2,...(supply===undefined?{}:{supply}),title:project.title.trim(),enclosure:project.enclosure,rows,devices,links};
+    const id = text(project.id,40) ? project.id.trim() : 'board-1';
+    const designation = text(project.designation,24) ? project.designation.trim() : 'ЩО-1';
+    const location = text(project.location,60) ? project.location.trim() : '';
+    const rawPosition = project.position;
+    const position = rawPosition && Number.isFinite(rawPosition.x) && Number.isFinite(rawPosition.y)
+      ? {x:Math.max(0,Math.min(4000,Math.round(rawPosition.x))),y:Math.max(0,Math.min(4000,Math.round(rawPosition.y)))}
+      : {x:40,y:40};
+    const normalized = {version:2,id,designation,location,position,...(supply===undefined?{}:{supply}),
+      title:project.title.trim(),enclosure:project.enclosure,rows,devices,links};
     const inlets = supply === undefined ? undefined : inletsOf(project, normalized, rows, devices);
     const inlet = inlets ? inlets[0] : undefined;
     return {...normalized,...(lines.length?{lines}:{}),...(diagram===undefined?{}:{diagram}),
       ...(inlets===undefined?{}:{inlets}),...(inlet===undefined?{}:{inlet})};
+  }
+
+  // --- Проект из нескольких щитов --------------------------------------
+  const boardFields = Object.freeze(['version','id','designation','location','position','supply','title',
+    'enclosure','rows','devices','links','lines','diagram','inlets','inlet']);
+  const stripBoard = p => Object.fromEntries(boardFields.filter(key=>p[key]!==undefined).map(key=>[key,p[key]]));
+
+  function endpointOf(raw, board, label) {
+    if (!raw || typeof raw !== 'object') throw Error('Укажите контакт аппарата для ' + label + '.');
+    const device = board.devices.find(item => item.id === raw.device);
+    if (!device) throw Error('Аппарат для ' + label + ' не найден в щите «' + board.title + '».');
+    const pins = catalog.devices[device.part].pins;
+    if (!pins.includes(raw.pin)) throw Error('Клемма для ' + label + ' не найдена.');
+    return {device:device.id,pin:raw.pin};
+  }
+
+  function boardLinksOf(raw, boards) {
+    if (raw === undefined || raw === null) return [];
+    if (!Array.isArray(raw) || raw.length > 200) throw Error('Некорректный список межщитовых связей.');
+    const byId = new Map(boards.map(board => [board.id, board]));
+    const ids = new Set();
+    return raw.map(link => {
+      if (!link || !text(link.id,80) || ids.has(link.id)) throw Error('Проверьте ID межщитовой связи.');
+      ids.add(link.id);
+      const from = byId.get(link.from?.board), to = byId.get(link.to?.board);
+      if (!from || !to) throw Error('Щит межщитовой связи не найден.');
+      if (from.id === to.id) throw Error('Межщитовая связь соединяет один и тот же щит.');
+      const phases = link.phases === 3 ? 3 : 1;
+      const cable = link.cable || {};
+      if (!text(cable.mark,40)) throw Error('Укажите марку межщитового кабеля.');
+      if (!Number.isInteger(cable.cores) || cable.cores < 2 || cable.cores > 5) throw Error('Число жил межщитового кабеля: от 2 до 5.');
+      if (!Number.isFinite(cable.section) || cable.section < 0.5 || cable.section > 300) throw Error('Сечение межщитового кабеля: от 0,5 до 300 мм².');
+      if (cable.material !== undefined && !Object.hasOwn(wireMaterials, cable.material)) throw Error('Материал жилы: медь или алюминий.');
+      if (!Number.isFinite(cable.length) || cable.length < 0.5 || cable.length > 2000) throw Error('Длина межщитовой линии: от 0,5 до 2000 м.');
+      return {
+        id:link.id.trim(),
+        tag:text(link.tag,24) ? link.tag.trim() : 'К' + (ids.size),
+        from:{board:from.id, ...endpointOf(link.from, from, 'питающего щита')},
+        to:{board:to.id, ...endpointOf(link.to, to, 'питаемого щита')},
+        phases,
+        cable:{mark:cable.mark.trim(),cores:cable.cores,section:cable.section,
+          material:cable.material || 'copper',length:cable.length},
+        calcMode:link.calcMode === 'manual' ? 'manual' : 'auto',
+        ...(link.locked === true ? {locked:true} : {}),
+      };
+    });
+  }
+
+  function validate(input) {
+    if (!input || ![1,2].includes(input.version)) throw Error('Формат проекта не поддерживается.');
+    const rawBoards = Array.isArray(input.boards) ? input.boards : [];
+    if (rawBoards.length > 64) throw Error('Слишком много щитов в проекте.');
+    const boards = rawBoards.map(board => normalizeBoard({...board, version:2, boards:undefined, boardLinks:undefined}));
+    const active = normalizeBoard({...input, boards:undefined, boardLinks:undefined});
+    const ids = new Set([active.id]);
+    for (const board of boards) {
+      if (ids.has(board.id)) throw Error('Повторный ID щита.');
+      ids.add(board.id);
+    }
+    const boardLinks = boardLinksOf(input.boardLinks, [active, ...boards]);
+    return {...active, boards, boardLinks, activeBoard:active.id};
+  }
+
+  function allBoards(p) {
+    return [p, ...(p.boards || [])];
+  }
+
+  function boardOf(p, id) {
+    if (id === p.id) return p;
+    return (p.boards || []).find(board => board.id === id);
+  }
+
+  function switchBoard(p, id) {
+    if (id === p.id) return p;
+    const target = boardOf(p, id);
+    if (!target) throw Error('Щит не найден.');
+    const rest = (p.boards || []).filter(board => board.id !== id);
+    return validate({...target, boards:[...rest, stripBoard(p)], boardLinks:p.boardLinks || []});
+  }
+
+  function editBoard(p, id, patch) {
+    if (id === p.id) return validate({...p, ...patch});
+    const boards = (p.boards || []).map(board => board.id === id ? normalizeBoard({...board, ...patch}) : board);
+    return validate({...p, boards});
+  }
+
+  function addBoard(p, patch = {}) {
+    const list = p.boards || [];
+    const used = new Set([p.id, ...list.map(board => board.id)]);
+    let number = 2;
+    while (used.has('board-' + number)) number++;
+    const board = normalizeBoard({version:2, id:'board-' + number,
+      title:patch.title || ('Щит ' + number), designation:patch.designation || ('ЩО-' + number),
+      location:patch.location || '', position:patch.position || {x:40 + list.length * 260, y:40},
+      supply:230, enclosure:null, rows:[12,12,12], devices:[], links:[], ...patch});
+    return validate({...p, boards:[...list, board]});
+  }
+
+  function duplicateBoard(p, sourceId = p.id) {
+    const source = boardOf(p, sourceId);
+    if (!source) throw Error('Щит для копии не найден.');
+    const list = p.boards || [];
+    const used = new Set([p.id, ...list.map(board => board.id)]);
+    let number = 2;
+    while (used.has('board-' + number)) number++;
+    const suffix = '-' + number;
+    const copy = normalizeBoard({...source, id:'board-' + number,
+      title:(source.title + ' (копия)').slice(0,80),
+      designation:(source.designation || 'ЩО') + suffix,
+      position:{x:source.position.x + 40, y:source.position.y + 40},
+      devices:source.devices.map(device => ({...device, id:device.id + suffix})),
+      links:source.links.map(link => ({...link, id:link.id + suffix,
+        a:{...link.a, device:link.a.device + suffix}, b:{...link.b, device:link.b.device + suffix}})),
+      lines:(source.lines || []).map(line => ({...line, id:line.id + suffix,
+        ...(line.device ? {device:line.device + suffix} : {})})),
+      diagram:undefined,
+      inlets:(source.inlets || []).map((inlet, index) => ({...inlet,
+        id:inlet.id + suffix, connections:inlet.connections.map(connection => ({...connection, device:connection.device + suffix}))})),
+      inlet:undefined,
+    });
+    const next = validate({...p, boards:[...list, copy]});
+    return sourceId === p.id ? switchBoard(next, copy.id) : next;
+  }
+
+  function removeBoard(p, id) {
+    const list = (p.boards || []).filter(board => board.id !== id);
+    if (id === p.id) {
+      if (!list.length) throw Error('Нельзя удалить последний щит проекта.');
+      const next = list[0];
+      return validate({...next, boards:list.slice(1), boardLinks:p.boardLinks || []});
+    }
+    return validate({...p, boards:list, boardLinks:p.boardLinks || []});
+  }
+
+  function moveBoard(p, id, position) {
+    return editBoard(p, id, {position});
+  }
+
+  function connectBoards(p, link) {
+    return validate({...p, boardLinks:[...(p.boardLinks || []), link]});
+  }
+
+  function editBoardLink(p, id, patch) {
+    const list = (p.boardLinks || []).map(link => link.id === id ? {...link, ...patch,
+      ...(patch.from ? {from:{...link.from, ...patch.from}} : {}),
+      ...(patch.to ? {to:{...link.to, ...patch.to}} : {}),
+      ...(patch.cable ? {cable:{...link.cable, ...patch.cable}} : {})} : link);
+    return validate({...p, boardLinks:list});
+  }
+
+  function disconnectBoards(p, id) {
+    return validate({...p, boardLinks:(p.boardLinks || []).filter(link => link.id !== id)});
   }
 
   // Сводка по фазам: сколько аппаратов и проводников отнесено к каждой фазе.
@@ -565,9 +727,26 @@ const Studio = (() => {
     return {...p,title:'Офисный щит, три фазы'};
   }
 
+  // Два щита одного объекта: квартирный и гаражный, связанные кабелем.
+  function multiDemo() {
+    let p = {...apartmentDemo(), id:'board-1', designation:'ЩК-1', location:'Квартира, прихожая', position:{x:40,y:60}};
+    p = addBoard(p,{title:'Гаражный щит',designation:'ЩГ-1',location:'Гараж, у входа',position:{x:540,y:150}});
+    const garage = p.boards[0].id;
+    p = switchBoard(p,garage);
+    p = add(p,'abbS201C16','gar-1');
+    p = validate({...p,lines:[{id:'gar-l1',consumer:'socket',name:'Розетки гаража',power:1800,voltage:230,
+      phases:1,length:15,cable:{mark:'ВВГнг(А)-LS',cores:3,section:2.5},side:'bottom',device:'gar-1'}]});
+    p = switchBoard(p,'board-1');
+    p = connectBoards(p,{id:'bl-1',tag:'К1',from:{board:'board-1',device:'ap-input',pin:'P2'},
+      to:{board:garage,device:'gar-1',pin:'P1'},phases:1,
+      cable:{mark:'ВВГнг(А)-LS',cores:3,section:2.5,material:'copper',length:18}});
+    return p;
+  }
+
   function demos() {
     return [
       {id:'workshop',title:'Щит мастерской',summary:'Три рейки, счётчик, УЗО и автомат группы.',project:demo()},
+      {id:'multi',title:'Два щита: квартира и гараж',summary:'Межщитовая линия, общая схема и отдельные щиты.',project:multiDemo()},
       {id:'apartment',title:'Квартирный щит',summary:'Две рейки, вводной автомат, УЗО и линии групп.',project:apartmentDemo()},
       {id:'office',title:'Офисный щит',summary:'Трёхфазный ввод, счётчик и шесть групп.',project:officeDemo()},
     ];
@@ -576,6 +755,8 @@ const Studio = (() => {
   return {catalog,geometry,wireColors,phases,supplyNames,empty,validate,add,move,editDevice,remove,connect,disconnect,renameLink,editLink,bom,
     diagram,history,record,undo,redo,zoom,snap,railTarget,csvCell,demo,demos,terminals,terminalRows,setTerminal,
     phaseSummary,phaseWarnings,diagramPositions,inletCores,inletTarget,inletChecks,inletSides,earthing,coreColors,cableMarks,
+    allBoards,boardOf,switchBoard,editBoard,addBoard,duplicateBoard,removeBoard,moveBoard,
+    connectBoards,editBoardLink,disconnectBoards,stripBoard,
     wireMaterials,wireLugs,layingMethods,calcModes,inletSidesList:inletSides,
     setInlet:(p,patch,index=0)=>{
       const list = (p.inlets || (p.inlet ? [p.inlet] : [])).map((item,i)=>i===index?{...item,...patch}:item);
