@@ -509,11 +509,16 @@ const StudioExports = (() => {
       const font = fonts ? (bold?fonts.bold:fonts.regular) : null;
       return font ? font.widthOf(value)*size/1000 : dxfText(value).length*size*.52;
     };
+    // Заливка прямоугольника: нужна для карты нагрева.
+    const fillRect=(x,y,width,height,{rgb=[.9,.9,.9]}={})=>{
+      commands.push(rgb.join(' ')+' rg '+pdfNumber(x)+' '+pdfNumber(paper.height-y-height)+' '+
+        pdfNumber(width)+' '+pdfNumber(height)+' re f');
+    };
     label(paper.margin,46,24,title,{bold:true});
     label(paper.margin,68,11,projectTitle);
     label(paper.margin,84,8,'ЭСКИЗ · НЕ ДЛЯ МОНТАЖА',{bold:true,color:'0.71 0.22 0.11'});
     line(paper.margin,97,paper.width-paper.margin,97,{color:'0.58 0.65 0.63'});
-    return {commands,line,label,measure};
+    return {commands,line,label,measure,fillRect};
   }
 
   const drawingLabels = Object.freeze({layout:'КОМПОНОВКА ЩИТА',topology:'ТОПОЛОГИЯ · ЭСКИЗ'});

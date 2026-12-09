@@ -11,6 +11,9 @@ const StudioDocs = (() => {
   const L = typeof module === 'undefined' ? StudioLine : require('./linediagram.js');
   const P = typeof module === 'undefined' ? StudioProjectScheme : require('./projectscheme.js');
   const G = typeof module === 'undefined' ? StudioUgo : require('./ugo.js');
+  const SC = typeof module === 'undefined' ? StudioShortCircuit : require('./shortcircuit.js');
+  const SEL = typeof module === 'undefined' ? StudioSelectivity : require('./selectivity.js');
+  const TH = typeof module === 'undefined' ? StudioThermal : require('./thermal.js');
   const MM = 72 / 25.4;
   const sizes = Object.freeze({A4:[297,210],A3:[420,297],A2:[594,420],A1:[841,594],A0:[1189,841]});
   const paper = E.internals.paper;
@@ -419,6 +422,19 @@ const StudioDocs = (() => {
           item.level === 'nodata' ? 'Нет данных' : item.pass ? 'Выполнено' : 'Не выполнено', item.detail]);
       }
     }
+    const fault = SC.analyze(p), select = SEL.project(p), thermal = TH.analyze(p);
+    rows.push(['Проект', 'Расчёт токов КЗ (' + fault.sources.method.replace(/ \(.*/, '') + ')',
+      fault.complete ? 'Выполнено' : 'Нет данных',
+      fault.missing.length ? fault.missing.slice(0, 2).join(' ')
+        : 'Точек расчёта: ' + fault.nodes.length + ', проверок: ' + fault.checks.length +
+          (fault.complete ? '' : '; не все проверки подтверждены паспортными данными')]);
+    rows.push(['Проект', 'Селективность последовательных защит',
+      select.complete ? 'Выполнено' : (select.rows.length ? 'Нет данных' : 'Нет пар для проверки'),
+      'Пар: ' + select.rows.length + '; критичных: ' + select.critical + '; предупреждений: ' + select.warnings +
+        '; таблицы производителя не встроены']);
+    rows.push(['Проект', 'Тепловой расчёт корпуса (оценка IEC TR 60890)',
+      thermal.complete ? 'Выполнено' : 'Нет данных',
+      'Щитов: ' + thermal.boards.length + '; модель ' + (thermal.confirmed ? 'подтверждена' : 'предварительная, не заменяет IEC 61439-1')]);
     const conflicts = M.tagConflicts(p);
     rows.push(['Проект', 'Уникальность обозначений', conflicts.length ? 'Не выполнено' : 'Выполнено',
       conflicts.length ? conflicts.map(item => item.tag + ' в ' + item.boards.join(' и ')).join('; ')
@@ -458,6 +474,146 @@ const StudioDocs = (() => {
       rows.push([part, spec.name, spec.brand, spec.sku, spec.width, info.count, [...info.boards].join(', ')]);
     }
     return rows;
+  }
+
+  // Расчёт токов КЗ: исходные данные и результаты по точкам.
+  function faultRows(p) {
+    const result = SC.analyze(p);
+    const rows = [['Точка','Z, мОм','I″k3 max, кА','I″k3 min, кА','Ik2, кА','Ik1, кА','Аппарат','Icn','Итог']];
+    for (const node of result.nodes) {
+      const own = result.checks.filter(check => check.board === node.board.id);
+      rows.push([node.board.designation, node.z.abs.toFixed(1), node.ik3max.toFixed(2),
+        node.ik3min.toFixed(2), node.ik2.toFixed(2), node.ik1.toFixed(2),
+        node.breaker ? node.breaker.spec.name : '—', node.breaker?.icn ?? '—',
+        own.some(check => check.level === 'critical') ? 'Не выполнено'
+          : own.every(check => check.level === 'ok') ? 'Выполнено' : 'Не проверено']);
+    }
+    return rows;
+  }
+
+  function sourcePage(p, fonts) {
+    const page = blank('РАСЧЁТ ТОКОВ КОРОТКОГО ЗАМЫКАНИЯ · ИСХОДНЫЕ ДАННЫЕ', p, fonts);
+    const result = SC.analyze(p);
+    let y = 120;
+    const line = (text, size = 9, bold = false, color) =>
+      page.label(paper.margin, y, size, text, {bold, ...(color ? {color} : {})}) && (y += 13);
+    line('Метод: ' + result.sources.method, 9, true);
+    line('Коэффициенты: c max = ' + result.cMax + ', c min = ' + result.cMin + '; сеть 230/400 В.');
+    line('Источник: ' + (result.sourceInfo
+      ? (result.sourceInfo.type === 'Трансформатор'
+        ? 'трансформатор ' + result.sourceInfo.kVA + ' кВ·А, uk = ' + result.sourceInfo.uk + ' %'
+        : 'сеть Sk″ = ' + result.sourceInfo.sk + ' МВ·А') +
+        ', Z = ' + result.sourceInfo.z.z.toFixed(2) + ' мОм'
+      : 'не задан'));
+    y += 6;
+    for (const formula of result.formulas) line(formula, 9);
+    y += 4;
+    if (result.missing.length) {
+      line('Не хватает данных:', 9, true, '0.64 0.15 0.17');
+      for (const item of result.missing.slice(0, 6)) line('· ' + item, 8.5);
+    } else {
+      line('Проверки по паспортным данным: отключающая способность, термическая стойкость, автоматическое отключение.', 9);
+    }
+    line('Источники: ' + result.sources.disconnection + '; ' + result.sources.thermal + '.', 8);
+    return page;
+  }
+
+  // График время-токовых характеристик в PDF: логарифмические оси.
+  function selectivityChart(page, rows, box) {
+    const xMin = 1, xMax = 20000, yMin = .01, yMax = 3600;
+    const X = value => box.x + (Math.log10(value) - Math.log10(xMin)) / (Math.log10(xMax) - Math.log10(xMin)) * box.width;
+    const Y = value => box.y + box.height - (Math.log10(value) - Math.log10(yMin)) / (Math.log10(yMax) - Math.log10(yMin)) * box.height;
+    for (let decade = 1; decade <= 20000; decade *= 10) {
+      page.line(X(decade), box.y, X(decade), box.y + box.height, {color:'0.82 0.86 0.87', width:.4});
+      page.label(X(decade) - 6, box.y + box.height + 10, 6, String(decade), {color:'0.4 0.45 0.5'});
+    }
+    for (const seconds of [.01, .1, 1, 10, 100, 1000]) {
+      page.line(box.x, Y(seconds), box.x + box.width, Y(seconds), {color:'0.82 0.86 0.87', width:.4});
+      page.label(box.x - 24, Y(seconds) + 2, 6, seconds + ' с', {color:'0.4 0.45 0.5'});
+    }
+    const colors = ['0.06 0.4 0.35', '0.7 0.35 0.1', '0.45 0.3 0.6', '0.64 0.15 0.17'];
+    rows.forEach((row, index) => {
+      const color = colors[index % colors.length];
+      [row.up, row.down].forEach((breaker, order) => {
+        if (!breaker?.amps || !breaker.curve) return;
+        for (let ratio = 1.25; ratio <= 20; ratio *= 1.18) {
+          const amps = breaker.amps * ratio;
+          const time = SEL.thermalTime(breaker, amps);
+          if (time && time <= yMax) {
+            page.line(X(amps), Y(time), X(amps * 1.18), Y(SEL.thermalTime(breaker, amps * 1.18) || time),
+              {color, width:order ? .5 : .8});
+          }
+        }
+        const mag = breaker.magnetic ? breaker.magnetic * breaker.amps : null;
+        if (mag) page.line(X(mag), box.y, X(mag), box.y + box.height, {color, width:.5});
+      });
+    });
+    for (const breaker of rows.flatMap(row => [row.up, row.down])) {
+      if (!breaker?.curve) continue;
+      page.label(box.x + 6, box.y + 4, 6.5, breaker.curve + String(breaker.amps || ''), {color:'0.35 0.4 0.45'});
+      break;
+    }
+  }
+
+  // Селективность: таблица пар и график.
+  function selectivityPages(p, fonts) {
+    const select = SEL.project(p);
+    const rows = [['Линия','Вышестоящий','In, А','Кривая','Нижестоящий','In, А','Отношение','Ik, кА','Зона сверхтока','Перегрузка','Итог']];
+    for (const row of select.rows) {
+      rows.push([row.link.tag,
+        row.up?.spec?.name || '—', row.up?.amps || '—', row.up?.curve || '—',
+        row.down?.spec?.name || '—', row.down?.amps || '—', row.ratio,
+        row.ik ? row.ik.toFixed(2) : '—',
+        row.checks.find(item => item.name === 'Зона сверхтока')?.level === 'ok' ? 'Да' : 'Нет',
+        row.checks.find(item => item.name === 'Перегрузка')?.level === 'ok' ? 'Да' : 'Нет',
+        row.level === 'ok' ? 'Выполнено' : row.level === 'nodata' ? 'Нет данных' : 'Проверить']);
+    }
+    const pairs = tablePages(p, 'СЕЛЕКТИВНОСТЬ ПОСЛЕДОВАТЕЛЬНЫХ АППАРАТОВ',
+      [['Линия',48],['Вышестоящий',140],['In',36],['Кривая',48],['Нижестоящий',140],['In',36],
+        ['Отношение',70],['Ik, кА',52],['Сверхток',66],['Перегрузка',72],['Итог',76]],
+      rows.slice(1), 'Таблицы селективности производителей не встроены. ' + select.sources.table + '; ' + select.sources.rule,
+      fonts);
+    const chart = blank('ВРЕМЯ-ТОКОВЫЕ ХАРАКТЕРИСТИКИ · СЕЛЕКТИВНОСТЬ', p, fonts);
+    selectivityChart(chart, select.rows, {x:80, y:130, width:640, height:250});
+    chart.label(80, 410, 7, 'Сплошная линия — нижестоящий аппарат, тонкая — вышестоящий. Оси логарифмические. ' + select.sources.curve,
+      {color:'0.4 0.45 0.5'});
+    return [...pairs, chart];
+  }
+
+  // Тепловой расчёт: таблица и карта нагрева.
+  function thermalPages(p, fonts) {
+    const thermal = TH.analyze(p);
+    const rows = [['Щит','P аппаратов, Вт','P кабелей, Вт','ΣP, Вт','A, м²','k','ΔT, K','Допустимо, K','Размеры, мм','Оценка']];
+    for (const item of thermal.boards) {
+      rows.push([item.board.designation, item.deviceLoss, item.cableLoss, item.total, item.area, item.k,
+        item.rise, item.riseLimit, item.dims.width + '×' + item.dims.height + '×' + item.dims.depth,
+        item.pass ? (item.checks.every(check => check.level !== 'nodata') ? 'В пределах' : 'Нет данных по потерям') : 'Превышение']);
+    }
+    const pages = tablePages(p, 'ТЕПЛОВОЙ РАСЧЁТ КОРПУСА · ПРЕДВАРИТЕЛЬНАЯ ОЦЕНКА',
+      [['Щит',60],['P апп., Вт',84],['P каб., Вт',80],['ΣP, Вт',60],['A, м²',50],['k',40],
+        ['ΔT, K',52],['Доп., K',58],['Размеры, мм',132],['Оценка',130]],
+      rows.slice(1), thermal.sources.method + '. ' + thermal.sources.note, fonts);
+    for (const item of thermal.boards) {
+      const page = blank('КАРТА НАГРЕВА · ' + item.board.designation, p, fonts);
+      const cell = {width:64, height:34, gap:3};
+      item.grid.forEach((row, rowIndex) => row.forEach((temperature, columnIndex) => {
+        const x = 60 + columnIndex * (cell.width + cell.gap);
+        const y = 130 + rowIndex * (cell.height + cell.gap);
+        const hex = TH.colour(temperature, thermal.ambient);
+        const rgb = [1, 3, 5].map(index => parseInt(hex.slice(index, index + 2), 16) / 255);
+        page.fillRect(x, y, cell.width, cell.height, {rgb});
+        page.line(x, y, x + cell.width, y, {color:'0.7 0.75 0.75', width:.3});
+        page.label(x + 4, y + 14, 7, temperature.toFixed(1) + ' °C', {color:'0.2 0.24 0.24'});
+      }));
+      page.label(60, 120, 8, 'Оценка температуры по ячейкам рейки, °C. ΔT = ' + item.rise + ' K, P = ' + item.total +
+        ' Вт, A = ' + item.area + ' м².', {color:'0.35 0.4 0.45'});
+      const note = 'Модель предварительная: ' + thermal.sources.method + '. ' + thermal.sources.note +
+        ' Распределение по ячейкам — по числу аппаратов и их паспортным потерям.';
+      E.internals.wrap(page, note, paper.width - 120, 7.5).forEach((text, index) =>
+        page.label(60, 130 + item.grid.length * 37 + 14 + index * 10, 7.5, text, {color:'0.6 0.25 0.1'}));
+      pages.push(page);
+    }
+    return pages;
   }
 
   function pdf(input, options = {}) {
@@ -546,6 +702,14 @@ const StudioDocs = (() => {
     pages.push(...tablePages(p, 'ИНЖЕНЕРНЫЕ РАСЧЁТЫ',
       [['Щит',52],['Путь питания',230],['ΣΔU уч., %',60],['Линия',170],['ΔU линии, %',58],['ΣΔU, %',48],['Порог',36],['Данные',90]],
       calculations(p).slice(1), 'Суммарное падение от главного ввода до конечного потребителя.', fonts));
+    pages.push(sourcePage(p, fonts));
+    pages.push(...tablePages(p, 'РАСЧЁТ ТОКОВ КОРОТКОГО ЗАМЫКАНИЯ · РЕЗУЛЬТАТЫ',
+      [['Точка',96],['Z, мОм',48],['Ik3 max, кА',56],['Ik3 min, кА',56],['Ik2, кА',48],['Ik1, кА',48],
+        ['Аппарат',140],['Icn',34],['Итог',70]],
+      faultRows(p).slice(1), 'Источник данных — параметры сети и паспортные значения каталога. ' + SC.analyze(p).sources.method,
+      fonts));
+    pages.push(...selectivityPages(p, fonts));
+    pages.push(...thermalPages(p, fonts));
     pages.push(...tablePages(p, 'РЕЗУЛЬТАТЫ НОРМАТИВНЫХ ПРОВЕРОК',
       [['Щит / линия',120],['Проверка',190],['Результат',80],['Пояснение',280]],
       checks(p).slice(1), 'Неполные данные отмечены как «Нет данных». Проект не считается проверенным полностью.', fonts));

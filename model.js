@@ -318,6 +318,26 @@ const Studio = (() => {
     return Object.keys(out).length ? out : undefined;
   }
 
+  // Параметры источника питания: сеть или трансформатор. Без них расчёт КЗ не выдаётся.
+  function sourceOf(raw) {
+    if (raw === undefined || raw === null) return undefined;
+    if (typeof raw !== 'object' || Array.isArray(raw)) throw Error('Параметры питающей сети заданы неверно.');
+    const number = (value, min, max, name) => {
+      if (value === undefined || value === null || value === '') return undefined;
+      const result = Number(value);
+      if (!Number.isFinite(result) || result < min || result > max) throw Error('Проверьте параметр: ' + name + '.');
+      return result;
+    };
+    const mode = raw.mode === 'grid' ? 'grid' : 'transformer';
+    const source = {mode};
+    for (const [key, min, max, name] of [['kVA',1,25000,'мощность трансформатора'],
+      ['uk',0.5,20,'напряжение КЗ uk'], ['sk',1,500,'мощность КЗ сети'], ['ambient',-40,60,'температура воздуха']]) {
+      const value = number(raw[key], min, max, name);
+      if (value !== undefined) source[key] = value;
+    }
+    return source;
+  }
+
   function validate(input) {
     if (!input || ![1,2].includes(input.version)) throw Error('Формат проекта не поддерживается.');
     // Скрытая проверка формата файла: проект и щиты одного вида.
@@ -337,7 +357,9 @@ const Studio = (() => {
       throw Error('Циклическое соединение щитов: ' + names.join(' → ') + '. Разорвите линию.');
     }
     const layout = projectLayoutOf(input.layout, [active, ...boards]);
-    return {...active, boards, boardLinks, activeBoard:active.id, ...(layout === undefined ? {} : {layout})};
+    const source = sourceOf(input.source);
+    return {...active, boards, boardLinks, activeBoard:active.id, ...(layout === undefined ? {} : {layout}),
+      ...(source === undefined ? {} : {source})};
   }
 
   function allBoards(p) {
@@ -952,7 +974,9 @@ const Studio = (() => {
         cable:{mark:'ВВГнг(А)-LS',cores:3,section:4,material:'copper',length:46},conditions:{method:'D2',ambient:20,grouped:1,insulation:'pvc'}},
     ];
     p = switchBoard(validate({...p, boardLinks:links}), 'board-1');
-    return validate(p);
+    // Пример исходных данных для расчёта КЗ: трансформатор 400 кВ·А, uk = 4 %.
+    // Это демонстрационные значения, пользователь заменяет их своими.
+    return validate({...p, source:{mode:'transformer', kVA:400, uk:4}});
   }
 
   function demos() {
@@ -967,7 +991,7 @@ const Studio = (() => {
 
   return {catalog,geometry,wireColors,phases,supplyNames,empty,validate,add,move,editDevice,remove,connect,disconnect,renameLink,editLink,bom,
     diagram,history,record,undo,redo,zoom,snap,railTarget,csvCell,demo,demos,terminals,terminalRows,setTerminal,
-    phaseSummary,phaseWarnings,diagramPositions,inletCores,inletTarget,inletChecks,inletSides,earthing,coreColors,cableMarks,duplicateDevice,
+    phaseSummary,phaseWarnings,diagramPositions,inletCores,inletTarget,inletChecks,inletSides,earthing,coreColors,cableMarks,duplicateDevice,sourceOf,
     allBoards,boardOf,switchBoard,editBoard,addBoard,duplicateBoard,removeBoard,moveBoard,
     connectBoards,editBoardLink,disconnectBoards,stripBoard,setBoardPosition,
     tagConflicts,uniqueTags,houseDemo,boardCycles,layingCodes,insulations,linkRoles,linkKinds,

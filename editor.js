@@ -2,6 +2,7 @@
 
 const RailEditor = (() => {
   const M = Studio, R=StudioRouting, V=StudioVectors, U=StudioMulti;
+  const SC = StudioShortCircuit, SEL = StudioSelectivity, TH = StudioThermal;
   const svgNS = 'http://www.w3.org/2000/svg';
   function svg(tag, attrs, value) {
     const node = document.createElementNS(svgNS,tag);
@@ -98,6 +99,14 @@ const RailEditor = (() => {
       <button type="button" data-act="unique-tags">Сделать обозначения уникальными</button>
       <label>Перейти к аппарату другого щита<select data-jump></select></label>
       <button type="button" data-act="jump">Открыть аппарат</button></details>
+      <details data-calcs-panel><summary>КЗ, селективность и нагрев</summary>
+      <form data-source-form><label>Источник<select name="mode"><option value="transformer">Трансформатор</option><option value="grid">Сеть</option></select></label>
+      <div class="pair"><label>Мощность, кВ·А<input name="kVA" type="number" step="any" min="1" max="25000"></label>
+      <label>uk, %<input name="uk" type="number" step="any" min="0.5" max="20"></label></div>
+      <div class="pair"><label>Sk сети, МВ·А<input name="sk" type="number" step="any" min="1" max="500"></label>
+      <label>Температура, °C<input name="ambient" type="number" step="any" min="-40" max="60"></label></div>
+      <button>Применить параметры</button></form>
+      <div data-calc-summary class="fine"></div><div data-sel-chart></div></details>
       <details data-projects-panel><summary>Сохранённые проекты</summary>
       <div data-projects-list></div><p class="fine" data-autosave>Автосохранение включается в локальном режиме.</p>
       <button type="button" data-act="save-copy">Создать копию проекта</button>
@@ -917,6 +926,34 @@ const RailEditor = (() => {
       canvas.replaceChildren(stage);
     }
 
+    function updateCalcs() {
+      const p = project();
+      const form = q('source-form');
+      const source = p.source || {};
+      form.elements.mode.value = source.mode || 'transformer';
+      for (const key of ['kVA','uk','sk','ambient']) form.elements[key].value = source[key] ?? '';
+      const fault = SC.analyze(p);
+      const select = SEL.project(p);
+      const thermal = TH.analyze(p);
+      const worst = thermal.boards.some(item => !item.pass);
+      q('calc-summary').textContent = (fault.nodes.length
+        ? 'КЗ: ' + fault.nodes.map(node => node.board.designation + ' ' + node.ik3max + ' кА').join(' · ')
+        : 'КЗ: задайте параметры источника') +
+        ' | Селективность: пар ' + select.rows.length + ', критичных ' + select.critical +
+        ' | Нагрев: ' + (worst ? 'есть превышение' : 'в пределах оценки') +
+        ' | ' + (fault.complete && select.complete && thermal.complete ? 'Проверено' : 'Не хватает данных');
+      q('sel-chart').innerHTML = select.rows.length ? SEL.chartSvg(select.rows) : '';
+    }
+    q('source-form').onsubmit = e => {
+      e.preventDefault();
+      const f = e.currentTarget.elements;
+      const source = {mode:f.mode.value};
+      for (const key of ['kVA','uk','sk','ambient']) {
+        if (f[key].value !== '') source[key] = Number(f[key].value);
+      }
+      try { commit(pr => M.validate({...pr, source}), 'Параметры источника сохранены.'); updateCalcs(); }
+      catch (error) { status(error.message); }
+    };
     function render() {
       const p=project(), form=q('project').elements;
       if(typeof renderProjectTools==='function'){ renderProjectTools(); renderProjectsPanel(); }
