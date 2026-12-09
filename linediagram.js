@@ -228,7 +228,7 @@ const StudioLine = (() => {
       el('text', { x: node.x, y: node.y - 10, class: 'ld-spec' },
         [node.rating, node.poles + 'P'].filter(Boolean).join(' · ')));
     if (node.phase) g.append(el('text', { x: node.x + node.width + 6, y: node.y + 16, class: 'ld-phase' }, node.phase));
-    if (node.sku) g.append(el('text', { x: node.x, y: node.y + node.height + 16, class: 'ld-spec' }, node.sku));
+    if ((node.rating || node.sku)) g.append(el('text', { x: node.x, y: node.y + node.height + 16, class: 'ld-spec' }, node.rating || node.sku));
     if (node.cable) g.append(el('text', { x: node.x, y: node.y + node.height + 30, class: 'ld-spec' },
       node.cable.mark + ' ' + node.cable.cores + '×' + String(node.cable.section).replace('.', ',') + ' мм²'));
     return g;

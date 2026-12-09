@@ -153,3 +153,7 @@ output:empty{display:none}
 .inlet-handle:hover{fill:#d7f0f1}
 
 .line-hole{fill:#fff;stroke:#3c4a55;stroke-width:2}
+
+/* Режим «Спецификация»: документы вместо холста. */
+.records.focused{border-color:var(--line,#c9d6d8);box-shadow:0 0 0 3px rgb(20 80 90 / 12%)}
+.records.focused h2{font-size:1.15rem}

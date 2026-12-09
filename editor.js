@@ -42,7 +42,7 @@ const RailEditor = (() => {
       <div class="table-wrap"><table><thead><tr><th>Производитель</th><th>Модель</th><th>Артикул</th><th>Номинал</th><th>Мод.</th><th>Данные</th><th></th></tr></thead><tbody data-catalog-rows></tbody></table></div>
       </form></dialog>
       <section class="canvas-card" aria-label="Композиция щита"><div class="canvas-tools">
-      <button data-act="layout" aria-pressed="true">Компоновка</button><button data-act="wiring" aria-pressed="false">Провода</button><button data-act="diagram" aria-pressed="false">Однолинейная</button>
+      <button data-act="layout" aria-pressed="true">Компоновка</button><button data-act="wiring" aria-pressed="false">Провода</button><button data-act="diagram" aria-pressed="false">Однолинейная</button><button data-act="spec" aria-pressed="false">Спецификация</button>
       <button data-act="out" aria-label="Уменьшить">−</button><output data-scale></output><button data-act="in" aria-label="Увеличить">+</button>
       <button data-act="fit">Вписать</button><button data-act="animate" hidden>Показать сборку</button></div>
       <svg class="canvas" data-svg role="group" aria-label="Графический холст"></svg><p class="fine canvas-note" data-hint>Перетащите аппарат на рейку. Пустая область перемещает холст. Масштаб — колесом или кнопками.</p></section>
@@ -105,7 +105,7 @@ const RailEditor = (() => {
       <details><summary>Добавить по перечню</summary><form data-proposal><label>Количество и тип или артикул<textarea name="brief" rows="3" placeholder="3 автомата&#10;1 УЗО" required></textarea></label>
       <button>Проверить перечень</button></form><p data-proposal-preview class="fine"></p><button data-act="apply-proposal" hidden>Разместить аппараты</button></details>
       <p class="fine">Эскиз. Положение портов и размеры условны. Требуется инженерная проверка перед монтажом.</p></aside></div>
-      <section class="records"><div class="group between"><h2>Спецификация</h2><button data-act="csv">Скачать CSV</button></div>
+      <section class="records" data-records><div class="group between"><h2>Спецификация</h2><button data-act="csv">Скачать CSV</button></div>
       <div class="table-wrap"><table><thead><tr><th>Маркировка</th><th>Аппарат</th><th>Производитель</th><th>Артикул</th><th>Модулей</th><th>Кол-во</th></tr></thead><tbody data-bom></tbody></table></div>
       <div class="group between"><h2>Журнал соединений</h2><button data-act="wire-csv">Скачать журнал CSV</button></div><p data-wire-check role="status"></p><div data-links></div></section>`;
     if(options.notice) root.prepend(html('p',options.notice,'eyebrow'));
@@ -243,8 +243,15 @@ const RailEditor = (() => {
           :{x:board.x+board.width,y:board.y+board.height*t,dx:1,dy:0};
         stage.append(svg('line',{x1:point.x,y1:point.y,x2:point.x+point.dx*46,y2:point.y+point.dy*46,class:'cable-jacket'}));
         stage.append(svg('circle',{cx:point.x,cy:point.y,r:4,class:'line-hole'}));
-        stage.append(svg('text',{x:point.x+point.dx*50+(point.dx?0:4),y:point.y+point.dy*50+(point.dy>0?12:-4),class:'cable-label','text-anchor':point.dx<0?'end':'start'},
-          line.name+' · '+line.cable.mark+' '+line.cable.cores+'×'+String(line.cable.section).replace('.',',')+' мм²'));
+        // Подпись вдоль кабеля: для верхних и нижних выводов — вертикально, иначе надписи слипаются.
+        const label=line.name+' · '+line.cable.mark+' '+line.cable.cores+'×'+String(line.cable.section).replace('.',',')+' мм²';
+        const lx=point.x+point.dx*52+(point.dx?0:4), ly=point.y+point.dy*52+(point.dy?0:4+index*11);
+        if(point.dy){
+          stage.append(svg('text',{x:lx,y:ly,class:'cable-label','text-anchor':point.dy>0?'end':'start',
+            transform:'rotate(-90 '+lx+' '+ly+')'},label));
+        } else {
+          stage.append(svg('text',{x:lx,y:ly,class:'cable-label','text-anchor':point.dx<0?'end':'start'},label));
+        }
       });
     }
 
@@ -461,7 +468,9 @@ const RailEditor = (() => {
         if(mode==='diagram')item.append(V.symbol(part.kind,0,0,w,g.height));
         else item.append(V.equipment(part,w,g.height));
         item.append(svg('text',{x:(w-2)/2,y:mode==='diagram'?9:17,'text-anchor':'middle',class:'module-tag'},d.tag.length>5&&w<48?d.tag.slice(0,4)+'…':d.tag));
-        if (w>=46) item.append(svg('text',{x:(w-2)/2,y:mode==='diagram'?57:53,'text-anchor':'middle',class:'module-note'},(part.sku||d.label).slice(0,Math.floor(w/6))));
+        // На однолинейной схеме показываем характеристику аппарата, а не артикул.
+        const note=mode==='diagram'?(part.rating||part.kind):(part.sku||d.label);
+        if (w>=46) item.append(svg('text',{x:(w-2)/2,y:mode==='diagram'?57:53,'text-anchor':'middle',class:'module-note'},note.slice(0,Math.floor(w/5))));
         item.addEventListener('keydown',e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();selected=d.id;render();q('device').elements.tag.focus();}});
         stage.append(item);
         if(mode==='wiring'){
@@ -833,11 +842,17 @@ const RailEditor = (() => {
         if(root.isConnected) {commit(()=>next,'Проект импортирован.');fit();}
       } catch(error) {status(error.message);}
     };
-    for(const next of ['layout','wiring','diagram']) action(next).onclick=()=>{
+    for(const next of ['layout','wiring','diagram','spec']) action(next).onclick=()=>{
       mode=next;addingVia=false;portStart=undefined;
+      // Режим «Спецификация» показывает документы вместо холста.
+      canvas.hidden=next==='spec';
+      q('hint').hidden=next==='spec';
+      q('records').classList.toggle('focused',next==='spec');
       q('hint').textContent=next==='wiring'?'Выберите два порта для соединения. Цвет и ручные точки меняются в журнале.':next==='diagram'?'Эскиз топологии. Символы условны.':'Перетащите аппарат на рейку. Пустая область перемещает холст. Масштаб — колесом или кнопками.';
-      for(const key of ['layout','wiring','diagram']) action(key).setAttribute('aria-pressed',String(key===mode));
+      for(const key of ['layout','wiring','diagram','spec']) action(key).setAttribute('aria-pressed',String(key===mode));
+      if(next==='spec'){q('records').scrollIntoView({block:'start',behavior:'smooth'});return;}
       draw();
+      fit();
     };
     function zoomAt(anchor,factor){view=M.zoom(view,anchor,view.k*factor);positionStage();}
     for(const [key,factor] of [['in',1.25],['out',.8]]) action(key).onclick=()=>zoomAt({x:canvas.clientWidth/2,y:canvas.clientHeight/2},factor);
@@ -962,6 +977,9 @@ const RailEditor = (() => {
     const observer=new ResizeObserver(()=>{if(!matchMedia('print').matches)draw();});
     observer.observe(canvas);
     listParts();render();fit();
+    // Ссылка на режим: ?view=wiring|diagram|layout открывает нужный вид сразу.
+    const wanted=new URLSearchParams(location.search).get('view');
+    if(['layout','wiring','diagram','spec'].includes(wanted))action(wanted).click();
     return {dirty,dispose(){
       clearTimeout(animationTimer);observer.disconnect();document.removeEventListener('keydown',keys);
       window.removeEventListener('beforeprint',beforePrint);window.removeEventListener('afterprint',afterPrint);

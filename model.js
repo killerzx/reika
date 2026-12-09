@@ -495,6 +495,15 @@ const Studio = (() => {
     p=setTerminal(p,'ap-input','P2',{label:'2/N',purpose:'Ввод N',section:'6'});
     p=connect(p,'ap-w1',{device:'ap-input',pin:'P2'},{device:'ap-rcd',pin:'P1'},'W1');
     p=connect(p,'ap-w2',{device:'ap-rcd',pin:'P4'},{device:'ap-g1',pin:'P1'},'W2');
+    p={...p,supply:230,inlet:{side:'bottom',x:120,y:560,system:'TN-C-S',
+      cable:{mark:'ВВГнг(А)-LS',cores:3,section:6},connections:[]}};
+    const groups=[{id:'ap-g1',name:'Розетки комнаты',consumer:'socket',power:1200,length:18,section:2.5},
+      {id:'ap-g2',name:'Кухня',consumer:'socket',power:1600,length:12,section:2.5},
+      {id:'ap-g3',name:'Освещение',consumer:'lighting',power:600,length:26,section:1.5},
+      {id:'ap-g4',name:'Ванная',consumer:'waterHeater',power:2000,length:9,section:2.5},
+      {id:'ap-g5',name:'Стиральная машина',consumer:'washer',power:2200,length:11,section:2.5}];
+    p={...p,lines:groups.map(g=>({id:'ap-l-'+g.id,consumer:g.consumer,name:g.name,power:g.power,voltage:230,
+      phases:1,length:g.length,cable:{mark:'ВВГнг(А)-LS',cores:3,section:g.section},side:'bottom',device:g.id}))};
     return {...p,title:'Квартирный щит, 8 линий'};
   }
 
@@ -510,6 +519,8 @@ const Studio = (() => {
     }
     p=connect(p,'of-w1',{device:'of-meter',pin:'P4'},{device:'of-input',pin:'P1'},'W1');
     p=connect(p,'of-w2',{device:'of-input',pin:'P2'},{device:'of-g1',pin:'P1'},'W2');
+    p={...p,supply:400,inlet:{side:'top',x:200,y:0,system:'TN-S',
+      cable:{mark:'ВВГнг(А)-LS',cores:5,section:10},connections:[]}};
     return {...p,title:'Офисный щит, три фазы'};
   }
 
