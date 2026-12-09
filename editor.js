@@ -53,6 +53,15 @@ const RailEditor = (() => {
       <label>Название<input name="label" maxlength="80" required></label><div class="pair"><label>Рейка<input name="row" type="number" min="1" max="12" required></label>
       <label>Место<input name="slot" type="number" min="1" max="36" required></label></div>
       <label>Фаза<select name="phase"><option value="">Не указана</option><option value="L">L (однофазная)</option><option value="L1">L1</option><option value="L2">L2</option><option value="L3">L3</option><option value="N">N</option><option value="PE">PE</option></select></label><button>Применить</button><button type="button" data-act="remove">Удалить аппарат</button></form>
+      <details data-inlet-panel><summary>Ввод питания</summary>
+      <form data-inlet-form><label>Место ввода<select name="side"><option value="top">Сверху</option><option value="bottom">Снизу</option><option value="left">Слева</option><option value="right">Справа</option></select></label>
+      <label>Система заземления<select name="system"><option value="TN-C-S">TN-C-S</option><option value="TN-S">TN-S</option><option value="TN-C">TN-C (PEN)</option><option value="TT">TT</option></select></label>
+      <label>Марка кабеля<select name="mark"><option value="ВВГнг(А)-LS">ВВГнг(А)-LS</option><option value="ВВГнг(А)-FRLS">ВВГнг(А)-FRLS</option><option value="ВВГнг(А)-LSLTx">ВВГнг(А)-LSLTx</option><option value="NYM">NYM</option><option value="ПВС">ПВС</option></select></label>
+      <div class="pair"><label>Жил<select name="cores"><option value="2">2</option><option value="3">3</option><option value="4">4</option><option value="5">5</option></select></label>
+      <label>Сечение, мм²<input name="section" type="number" step="any" min="0.14" max="300" required></label></div>
+      <div class="pair"><label>Ввод по X<input name="x" type="number" min="0" max="4000" required></label><label>Ввод по Y<input name="y" type="number" min="0" max="4000" required></label></div>
+      <button>Применить ввод</button><button type="button" data-act="inlet-auto">Подключить автоматически</button></form>
+      <p class="fine" data-inlet-info></p><div data-inlet-cores></div></details>
       <details data-passport hidden><summary>Паспортная карта клемм</summary>
       <p class="fine">Поля заполняются по документу производителя. Пустые поля остаются условными.</p>
       <div class="table-wrap passport" data-passport-body></div></details>
@@ -142,6 +151,51 @@ const RailEditor = (() => {
       } catch { fontsLoaded=null; }
       return fontsLoaded;
     }
+    function renderInlet(){
+      const p=project(), form=q('inlet-form');
+      q('inlet-panel').hidden=!p.inlet;
+      if(!p.inlet){q('inlet-info').textContent='Укажите сеть в свойствах проекта.';q('inlet-cores').replaceChildren();return;}
+      const f=form.elements, inlet=p.inlet;
+      if(![...f.mark.options].some(option=>option.value===inlet.cable.mark))f.mark.add(new Option(inlet.cable.mark,inlet.cable.mark));
+      f.side.value=inlet.side;f.system.value=inlet.system;f.mark.value=inlet.cable.mark;
+      f.cores.value=String(inlet.cable.cores);f.section.value=inlet.cable.section;f.x.value=inlet.x;f.y.value=inlet.y;
+      const plan=StudioInlet.build(p);
+      q('inlet-info').textContent=plan?plan.label+' · жил подключено '+plan.connected+' из '+plan.cores.length+
+        ' · длина трасс по эскизу '+plan.total+' ед.':'Ввод не построен.';
+      const ports=p.devices.flatMap(device=>M.catalog.devices[device.part].pins.map(pin=>[JSON.stringify({device:device.id,pin}),device.tag+' · '+pin]));
+      const collect=()=>[...q('inlet-cores').querySelectorAll('select')].map(select=>({core:select.dataset.core,value:select.value})).filter(item=>item.value)
+        .map(item=>({core:item.core,...JSON.parse(item.value)}));
+      q('inlet-cores').replaceChildren(...M.inletCores(p).map(core=>{
+        const row=html('div','','link-row'), badge=html('span',core.label);
+        badge.style.color=core.color;badge.style.fontWeight='700';
+        const select=html('select');
+        select.dataset.core=core.name;
+        select.setAttribute('aria-label','Клемма для жилы '+core.name);
+        select.add(new Option('Не подключена',''));
+        for(const [value,label] of ports)select.add(new Option(label,value));
+        const current=inlet.connections.find(item=>item.core===core.name);
+        if(current)select.value=JSON.stringify({device:current.device,pin:current.pin});
+        select.onchange=()=>commit(pr=>M.setInlet(pr,{connections:collect()}),'Подключение жилы '+core.name+' изменено.');
+        row.append(badge,select,html('span','мм² '+String(core.section).replace('.',','),'fine'));
+        return row;
+      }));
+    }
+
+    function drawInlet(stage){
+      const p=project(), plan=StudioInlet.build(p);
+      if(!plan) return;
+      const out={top:{x:0,y:-1},bottom:{x:0,y:1},left:{x:-1,y:0},right:{x:1,y:0}}[p.inlet.side];
+      const tail={x:plan.start.x+out.x*50,y:plan.start.y+out.y*50};
+      stage.append(svg('line',{x1:tail.x,y1:tail.y,x2:plan.start.x,y2:plan.start.y,class:'cable-jacket'}));
+      stage.append(svg('text',{x:tail.x+(out.x?out.x*6:6),y:tail.y+(out.y>0?14:-8),class:'cable-label','text-anchor':out.x<0?'end':'start'},plan.label));
+      for(const core of plan.cores){
+        if(!core.points) continue;
+        stage.append(svg('polyline',{points:core.points.map(pt=>pt.x+','+pt.y).join(' '),class:'core-line',stroke:core.color}));
+        stage.append(svg('text',{x:core.points[0].x+5,y:core.points[0].y-4,class:'core-label',fill:core.color},core.label));
+      }
+      stage.append(svg('circle',{cx:plan.start.x,cy:plan.start.y,r:7,class:'inlet-handle','data-inlet-handle':'',tabindex:'0',role:'button','aria-label':'Точка ввода кабеля'}));
+    }
+
     function renderPassport(device) {
       const box=q('passport');
       box.hidden=!device;
@@ -330,6 +384,7 @@ const RailEditor = (() => {
           stage.append(hit,path,svg('text',{x:label.x+4,y:label.y-4,class:'wire-label','pointer-events':'none'},wire.tag));
         }
       }
+      if(mode!=='diagram') drawInlet(stage);
       for (const [index,d] of project().devices.entries()) {
         const {x,y}=xy(d), part=M.catalog.devices[d.part], w=part.width*g.pitch;
         const item=svg('g',{'data-id':d.id,tabindex:'0',role:'button','aria-label':d.tag+' '+d.label,
@@ -384,6 +439,7 @@ const RailEditor = (() => {
         for(const [name,value] of Object.entries({tag:d.tag,label:d.label,row:d.row+1,slot:d.slot+1,phase:d.phase??''})) df.elements[name].value=value;
       }
       renderPassport(d);
+      renderInlet();
       const ports = p.devices.flatMap(d=>M.catalog.devices[d.part].pins.map(pin=>[JSON.stringify({device:d.id,pin}),d.tag+' · '+pin]));
       for(const field of ['a','b']) {
         const select = q('link').elements[field];
@@ -439,7 +495,8 @@ const RailEditor = (() => {
         html('p',`Трассы с пересечением корпусов: ${check.interference.length}. Проводов с найденными наложениями: ${check.collisions.length}. ${R.checkText(check.check)}. Условных соединений: ${check.schematicPins}.`,'fine'),
         html('p',p.supply===undefined?'Сеть не указана: проверка фаз не выполняется.':'Сеть: '+(M.supplyNames[p.supply]||p.supply),'fine'),
         html('p','Фазы: '+M.phaseSummary(p).filter(item=>item.phase).map(item=>item.label+' — аппаратов '+item.devices+', проводников '+item.links).join('; '),'fine'),
-        ...M.phaseWarnings(p).map(message=>html('p','⚠ '+message,'fine')));
+        ...M.phaseWarnings(p).map(message=>html('p','⚠ '+message,'fine')),
+        ...M.inletChecks(p).map(item=>html('p',(item.pass?'✓ ':'⚠ ')+item.message,'fine')));
       draw();
     }
 
@@ -544,6 +601,29 @@ const RailEditor = (() => {
       if(!rows.length)q('catalog-rows').append(html('tr'));
     }
     action('catalog').onclick=()=>{prepareCatalog();renderCatalog();q('catalog').showModal();};
+    q('inlet-form').elements.system.onchange=e=>{
+      const p=project(), required=M.earthing[e.target.value].cores[p.supply||230];
+      q('inlet-form').elements.cores.value=String(required.length);
+    };
+    q('inlet-form').onsubmit=e=>{
+      e.preventDefault();
+      const f=e.currentTarget.elements, p=project();
+      try {
+        commit(pr=>M.setInlet(pr,{side:f.side.value,system:f.system.value,
+          cable:{mark:f.mark.value,cores:Number(f.cores.value),section:f.section.valueAsNumber},
+          x:f.x.valueAsNumber,y:f.y.valueAsNumber,connections:pr.inlet.connections||[]}),'Параметры ввода обновлены.');
+      } catch(error) { status(error.message); }
+    };
+    action('inlet-auto').onclick=()=>{
+      try {
+        const p=project(), target=M.inletTarget(p), cores=M.inletCores(p);
+        const pins=target?M.catalog.devices[target.part].pins.length:0;
+        const message=pins<cores.length
+          ? 'У вводного аппарата '+target.tag+' клемм меньше, чем жил: подключено '+pins+' из '+cores.length+'.'
+          : 'Жилы ввода подключены к вводному аппарату. Проверьте трассы.';
+        commit(pr=>M.setInlet(pr,{connections:StudioInlet.autoConnections(pr)}),message);
+      } catch(error) { status(error.message); }
+    };
     action('undo').onclick=()=>{history=M.undo(history);status('Действие отменено.');render();};
     action('redo').onclick=()=>{history=M.redo(history);status('Действие повторено.');render();};
     action('save').onclick=store;
@@ -590,14 +670,24 @@ const RailEditor = (() => {
       q('design-preview').textContent='';
     };
     action('json').onclick=()=>download('reika.json',JSON.stringify(project(),null,2),'application/json');
-    action('csv').onclick=()=>download('reika.csv',csv([['Маркировка','Аппарат','Производитель','Артикул','Модулей','Количество'],
-      ...M.bom(project()).map(p=>[p.tags.join(', '),p.name,p.brand,p.sku,p.width,p.quantity])]),'text/csv;charset=utf-8');
+    action('csv').onclick=()=>{
+      const p=project();
+      download('reika.csv',csv([['Маркировка','Аппарат','Производитель','Артикул','Модулей','Количество'],
+        ...M.bom(p).map(item=>[item.tags.join(', '),item.name,item.brand,item.sku,item.width,item.quantity]),
+        ...(p.inlet?[['Ввод','Кабель '+p.inlet.cable.mark+' '+p.inlet.cable.cores+'×'+String(p.inlet.cable.section).replace('.',',')+' мм² · '+p.inlet.system,'','','','1']]:[])]),'text/csv;charset=utf-8');
+    };
     action('wire-csv').onclick=()=>{
       const p=project(), tags=new Map(p.devices.map(d=>[d.id,d.tag]));
       const endpoint=({device,pin})=>tags.get(device)+' · '+pin;
       const report=routes();
       const status=R.checkText(report.check);
+      const inletRows=p.inlet?M.inletCores(p).map(core=>{
+        const connection=(p.inlet.connections||[]).find(item=>item.core===core.name);
+        return ['Ввод '+core.label,'Кабель ввода · '+p.inlet.cable.mark,
+          connection?endpoint({device:connection.device,pin:connection.pin}):'Не подключена',core.name,'—','Ввод питания',p.inlet.cable.section];
+      }):[];
       download('reika-wires.csv',csv([['Маркировка','Откуда','Куда','Фаза','Найденные наложения','Статус проверки','Сечение, мм²'],
+        ...inletRows,
         ...(report.length?report.map(l=>[l.tag,endpoint(l.a),endpoint(l.b),l.phase??'',l.collides.join(', '),status,l.section??'']):[['','','','',status]])]),'text/csv;charset=utf-8');
     };
     action('print').onclick=()=>window.print();
@@ -698,6 +788,11 @@ const RailEditor = (() => {
       }
       const path=e.target.closest('[data-wire]');
       if(path){beginRoute(path.dataset.wire);return;}
+      if(e.target.closest('[data-inlet-handle]')){
+        drag={pointer:e.pointerId,origin:point(e),inlet:true,moved:false};
+        canvas.setPointerCapture(e.pointerId);
+        return;
+      }
       const lineId=mode==='diagram'?e.target.closest('[data-line-node]')?.dataset.lineNode:null;
       if(lineId){
         const model=StudioLine.layout(project());
@@ -733,6 +828,15 @@ const RailEditor = (() => {
     canvas.onpointerup=e=>{
       if(drag?.pointer!==e.pointerId) return;
       const current=drag;drag=null;
+      if(current.inlet){
+        const p=point(e), inlet=project().inlet;
+        const x=Math.max(0,Math.round(inlet.x+(p.x-current.origin.x)/view.k));
+        const y=Math.max(0,Math.round(inlet.y+(p.y-current.origin.y)/view.k));
+        if(Math.hypot(p.x-current.origin.x,p.y-current.origin.y)>3)
+          commit(pr=>M.setInlet(pr,{x,y}),'Точка ввода перемещена.');
+        render();
+        return;
+      }
       if(current.line){
         const delta=current.delta||{x:0,y:0};
         if(delta.x||delta.y){

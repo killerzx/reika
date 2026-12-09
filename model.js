@@ -9,6 +9,17 @@ const Studio = (() => {
   const supplyAlias = Object.freeze({220:230,230:230,380:400,400:400});
   const supplyPhases = Object.freeze({230:Object.freeze(['L','L1','N','PE']),400:Object.freeze(['L1','L2','L3','N','PE'])});
   const allPhases = Object.freeze(['L','L1','L2','L3','N','PE']);
+  const inletSides = Object.freeze(['top','bottom','left','right']);
+  const earthing = Object.freeze({
+    'TN-S': {name:'TN-S', cores:{230:['L','N','PE'],400:['L1','L2','L3','N','PE']}},
+    'TN-C': {name:'TN-C', cores:{230:['L','PEN'],400:['L1','L2','L3','PEN']}},
+    'TN-C-S': {name:'TN-C-S', cores:{230:['L','N','PE'],400:['L1','L2','L3','N','PE']}},
+    'TT': {name:'TT', cores:{230:['L','N','PE'],400:['L1','L2','L3','N','PE']}},
+  });
+  // Цвета жил по ПУЭ 1.1.29 и ГОСТ 33542: L1 коричневый, L2 чёрный, L3 серый, N синий, PE жёлто-зелёный.
+  const coreColors = Object.freeze({L:'#8a5a3b',L1:'#8a5a3b',L2:'#232323',L3:'#6e6e6e',N:'#2879cd',PE:'#2f8f3d',PEN:'#2f8f3d'});
+  const coreNames = Object.freeze({L:'L',L1:'L1',L2:'L2',L3:'L3',N:'N',PE:'PE',PEN:'PEN'});
+  const cableMarks = Object.freeze(['ВВГнг(А)-LS','ВВГнг(А)-FRLS','ВВГнг(А)-LSLTx','NYM','ПВС']);
   const wireColors = Object.freeze({blue:'#2879cd',red:'#ca3f52',green:'#218165',gray:'#596875',orange:'#bf6b20',purple:'#815ac2'});
   const geometry = {left:100, top:125, pitch:24, stride:103, height:62};
   const own = (obj,key) => typeof key === 'string' && Object.hasOwn(obj,key);
@@ -154,11 +165,98 @@ const Studio = (() => {
       }
     }
     const diagram = diagramPositions(project.diagram, devices);
-    return {version:2,...(supply===undefined?{}:{supply}),title:project.title.trim(),enclosure:project.enclosure,rows,devices,links,
-      ...(diagram===undefined?{}:{diagram})};
+    const normalized = {version:2,...(supply===undefined?{}:{supply}),title:project.title.trim(),enclosure:project.enclosure,rows,devices,links};
+    const inlet = supply === undefined ? undefined : (inletOf(project.inlet, normalized, rows, devices) || defaultInlet(normalized, rows));
+    return {...normalized,...(diagram===undefined?{}:{diagram}),...(inlet===undefined?{}:{inlet})};
   }
 
   // Сводка по фазам: сколько аппаратов и проводников отнесено к каждой фазе.
+  function defaultInlet(project, rows) {
+    const supply = project.supply || 230;
+    const system = 'TN-C-S';
+    const coreList = earthing[system].cores[supply];
+    return {
+      side:'top', x:Math.round(geometry.left + rows[0] * geometry.pitch / 2), y:0,
+      system, cable:{mark:'ВВГнг(А)-LS', cores:coreList.length, section:10}, connections:[],
+    };
+  }
+
+  function inletOf(raw, project, rows, devices) {
+    if (raw === undefined || raw === null) return undefined;
+    if (typeof raw !== 'object' || Array.isArray(raw)) throw Error('Некорректные параметры ввода питания.');
+    const supply = project.supply || 230;
+    if (!inletSides.includes(raw.side)) throw Error('Место ввода: сверху, снизу, слева или справа.');
+    if (!own(earthing, raw.system)) throw Error('Система заземления: TN-S, TN-C, TN-C-S или TN-TT.');
+    for (const key of ['x','y']) {
+      if (!Number.isFinite(raw[key]) || raw[key] < 0 || raw[key] > 4000) throw Error('Некорректное положение ввода питания.');
+    }
+    const cable = raw.cable || {};
+    if (!text(cable.mark,40)) throw Error('Укажите марку кабеля ввода до 40 символов.');
+    if (!Number.isInteger(cable.cores) || cable.cores < 2 || cable.cores > 5) throw Error('Число жил ввода: от 2 до 5.');
+    if (!Number.isFinite(cable.section) || cable.section < 0.14 || cable.section > 300) throw Error('Сечение жилы: от 0,14 до 300 мм².');
+    const required = earthing[raw.system].cores[supply];
+    if (cable.cores !== required.length) {
+      throw Error('Для ' + (supply === 230 ? 'однофазного' : 'трёхфазного') + ' ввода ' + raw.system +
+        ' нужно ' + required.length + ' жил: ' + required.join(', ') + '.');
+    }
+    const seen = new Set(), points = new Set(), connections = [];
+    for (const entry of Array.isArray(raw.connections) ? raw.connections : []) {
+      if (!entry || !required.includes(entry.core)) throw Error('Жила ввода не соответствует системе заземления.');
+      const device = devices.find(item => item.id === entry.device);
+      if (!device || !catalog.devices[device.part].pins.includes(entry.pin)) throw Error('Клемма для жилы ввода не найдена.');
+      if (seen.has(entry.core)) throw Error('Жила ' + entry.core + ' уже подключена.');
+      const key = JSON.stringify([device.id, entry.pin]);
+      if (points.has(key)) throw Error('Эта клемма уже занята другой жилой ввода.');
+      seen.add(entry.core); points.add(key);
+      connections.push({core:entry.core, device:device.id, pin:entry.pin});
+    }
+    const order = [...required];
+    connections.sort((a,b)=>order.indexOf(a.core)-order.indexOf(b.core));
+    return {side:raw.side, x:Math.round(raw.x), y:Math.round(raw.y), system:raw.system,
+      cable:{mark:cable.mark.trim(), cores:cable.cores, section:cable.section}, connections};
+  }
+
+  function inletCores(p) {
+    if (!p.inlet) return [];
+    const names = earthing[p.inlet.system].cores[p.supply || 230];
+    return names.map(name => ({name, label:coreNames[name], color:coreColors[name], section:p.inlet.cable.section}));
+  }
+
+  // Автоматическое подключение: вводной аппарат — первый по рейке среди аппаратов без входящих связей.
+  function inletTarget(p) {
+    if (!p.inlet) return undefined;
+    const incoming = new Set(p.links.map(link => link.b.device));
+    const candidates = p.devices.filter(device => !incoming.has(device.id));
+    const pool = candidates.length ? candidates : p.devices;
+    if (!pool.length) return undefined;
+    // Вводной аппарат — самый многополюсный из аппаратов без входящих связей.
+    const poles = device => Number(/(\d)\s*P/.exec(catalog.devices[device.part].rating || '')?.[1] || catalog.devices[device.part].width);
+    const best = [...pool].sort((a,b)=>poles(b) - poles(a) || a.row - b.row || a.slot - b.slot || a.tag.localeCompare(b.tag))[0];
+    return best;
+  }
+
+  // Совместимость жил ввода с клеммами: сечение сравнивается только с заполненной паспортной картой.
+  function inletChecks(p) {
+    if (!p.inlet) return [];
+    const section = p.inlet.cable.section, rows = [];
+    for (const connection of p.inlet.connections) {
+      const device = p.devices.find(item => item.id === connection.device);
+      if (!device) continue;
+      const passport = terminals(device, connection.pin).section;
+      const limit = passport ? Number(String(passport).replace(',', '.')) : NaN;
+      if (!Number.isFinite(limit)) {
+        rows.push({ pass:false, message:'Жила '+connection.core+': сечение клеммы '+device.tag+' · '+connection.pin+' не подтверждено.' });
+      } else if (section > limit) {
+        rows.push({ pass:false, message:'Жила '+connection.core+': '+String(section).replace('.',',')+' мм² больше клеммы '+device.tag+' ('+String(limit).replace('.',',')+' мм²).' });
+      } else {
+        rows.push({ pass:true, message:'Жила '+connection.core+': '+String(section).replace('.',',')+' мм² входит в клемму '+device.tag+' ('+String(limit).replace('.',',')+' мм²).' });
+      }
+    }
+    const missing = inletCores(p).filter(core => !p.inlet.connections.some(item => item.core === core.name));
+    for (const core of missing) rows.push({ pass:false, message:'Жила '+core.label+' не подключена.' });
+    return rows;
+  }
+
   // Ручные смещения элементов однолинейной схемы. Позиции удалённых аппаратов отбрасываются.
   function diagramPositions(raw, devices) {
     if (raw === undefined || raw === null) return undefined;
@@ -358,6 +456,7 @@ const Studio = (() => {
 
   return {catalog,geometry,wireColors,phases,supplyNames,empty,validate,add,move,editDevice,remove,connect,disconnect,renameLink,editLink,bom,
     diagram,history,record,undo,redo,zoom,snap,railTarget,csvCell,demo,demos,terminals,terminalRows,setTerminal,
-    phaseSummary,phaseWarnings,diagramPositions};
+    phaseSummary,phaseWarnings,diagramPositions,inletCores,inletTarget,inletChecks,inletSides,earthing,coreColors,cableMarks,
+    setInlet:(p,patch)=>validate({...p,inlet:{...p.inlet,...patch}})};
 })();
 if (typeof module !== 'undefined') module.exports = Studio;

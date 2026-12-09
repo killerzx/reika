@@ -7,6 +7,7 @@
 const StudioLine = (() => {
   const ns = 'http://www.w3.org/2000/svg';
   const catalog = typeof module === 'undefined' ? StudioCatalog : require('./catalog.js');
+  const M = typeof module === 'undefined' ? Studio : require('./model.js');
   const grid = Object.freeze({left:70, top:134, column:196, rowGap:26, pole:28, body:78, pad:26, maxRows:8});
 
   function el(tag, attrs = {}, text) {
@@ -66,6 +67,16 @@ const StudioLine = (() => {
     }
     const nodes = [];
     let width = grid.left, columnIndex = 0;
+    const cores = project.inlet ? M.inletCores(project) : [];
+    if (project.inlet) {
+      // Ввод стоит отдельной колонкой слева, чтобы связи читались сверху вниз.
+      nodes.push({ id:'__inlet', tag:'ВВОД', label:project.inlet.cable.mark, part:'inlet', kind:'inlet',
+        brand:'', sku:'', rating:project.inlet.system, poles:1, phase:'',
+        x:grid.left, y:grid.top, width:Math.max(60, cores.length * 26), height:grid.body, cores,
+        cable:project.inlet.cable });
+      width = Math.max(width, grid.left + Math.max(60, cores.length * 26) + 40);
+      columnIndex = 1;
+    }
     for (const key of [...columns.keys()].sort((a, b) => a - b)) {
       const list = columns.get(key).sort((a, b) => a.row - b.row || a.slot - b.slot || a.tag.localeCompare(b.tag));
       // Высокая группа переносится в соседнюю полосу, чтобы схема читалась на экране.
@@ -92,7 +103,17 @@ const StudioLine = (() => {
       }
     }
     const byId = new Map(nodes.map(node => [node.id, node]));
-    const wires = project.links.map(link => {
+    const inletWires = (project.inlet?.connections || []).map((connection, index) => {
+      const source = byId.get('__inlet'), target = byId.get(connection.device);
+      if (!source || !target) return null;
+      const ax = source.x + 13 + index * 26, ay = source.y + source.height;
+      const bx = target.x + target.width / 2, by = target.y;
+      const busY = Math.min(ay, by) - 26;
+      const points = ax === bx && ay <= by ? [{x:ax,y:ay},{x:ax,y:by}] : [{x:ax,y:ay},{x:ax,y:busY},{x:bx,y:busY},{x:bx,y:by}];
+      return { id:'inlet-'+connection.core, tag:'Ввод '+connection.core, phase:connection.core, section:project.inlet.cable.section, points,
+        from:'__inlet', to:connection.device };
+    }).filter(Boolean);
+    const wires = [...inletWires, ...project.links.map(link => {
       const a = byId.get(link.a.device), b = byId.get(link.b.device);
       const ax = a.x + a.width / 2, ay = a.y + a.height, bx = b.x + b.width / 2, by = b.y;
       const busY = Math.min(ay, by) - 26;
@@ -101,7 +122,7 @@ const StudioLine = (() => {
         : [{ x: ax, y: ay }, { x: ax, y: busY }, { x: bx, y: busY }, { x: bx, y: by }];
       return { id: link.id, tag: link.tag, phase: link.phase || '', section: link.section, points,
         from: link.a.device, to: link.b.device };
-    });
+    })];
     const height = Math.max(...nodes.map(node => node.y + node.height + 70), grid.top + 160);
     return { nodes, wires, width: Math.ceil(width + 40), height: Math.ceil(height), columns: columns.size };
   }
@@ -144,6 +165,17 @@ const StudioLine = (() => {
   function symbolOf(node) {
     const g = el('g', { 'data-line-node': node.id, class: 'ld-node-group' });
     const top = node.y, bottom = node.y + node.height;
+    if (node.kind === 'inlet') {
+      // Ввод: жилы кабеля с цветом и обозначением.
+      node.cores.forEach((core, index) => {
+        const x = node.x + 13 + index * 26;
+        g.append(el('line', { x1: x, y1: top, x2: x, y2: top + node.height, class: 'ld-line' }),
+          el('circle', { cx: x, cy: top + 12, r: 3.4, fill: core.color, stroke: '#1d3444', 'stroke-width': '1' }),
+          el('text', { x: x, y: top + node.height + 12, 'text-anchor': 'middle', class: 'ld-spec' }, core.label));
+      });
+      g.append(el('rect', { x: node.x - 4, y: top + node.height / 2 - 3, width: node.width + 8, height: 6, class: 'ld-bus' }));
+      return g;
+    }
     if (node.kind === 'busbar' || node.kind === 'terminal') {
       g.append(busBar(node));
       return g;
@@ -197,6 +229,8 @@ const StudioLine = (() => {
         [node.rating, node.poles + 'P'].filter(Boolean).join(' · ')));
     if (node.phase) g.append(el('text', { x: node.x + node.width + 6, y: node.y + 16, class: 'ld-phase' }, node.phase));
     if (node.sku) g.append(el('text', { x: node.x, y: node.y + node.height + 16, class: 'ld-spec' }, node.sku));
+    if (node.cable) g.append(el('text', { x: node.x, y: node.y + node.height + 30, class: 'ld-spec' },
+      node.cable.mark + ' ' + node.cable.cores + '×' + String(node.cable.section).replace('.', ',') + ' мм²'));
     return g;
   }
 

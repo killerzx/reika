@@ -143,3 +143,11 @@ output:empty{display:none}
 .catalog-dialog table{font-size:12px}
 .catalog-dialog button{padding:4px 9px;font-size:12px}
 @media(max-width:670px){.catalog-dialog{width:96vw}.catalog-filters{grid-template-columns:1fr 1fr}}
+
+/* Ввод питания на компоновке */
+.cable-jacket{stroke:#3c4a55;stroke-width:9;stroke-linecap:round;opacity:.85}
+.cable-label{fill:#223a4b;font-size:10px;font-weight:700;paint-order:stroke;stroke:#f4f7f9;stroke-width:3px}
+.core-line{fill:none;stroke-width:2.4;stroke-linecap:round;stroke-linejoin:round}
+.core-label{font-size:9px;font-weight:700;paint-order:stroke;stroke:#f4f7f9;stroke-width:2.5px}
+.inlet-handle{fill:#fff;stroke:#087585;stroke-width:2.4;cursor:grab}
+.inlet-handle:hover{fill:#d7f0f1}

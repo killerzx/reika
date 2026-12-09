@@ -43,14 +43,26 @@ const StudioExports = (() => {
       ['Источник данных корпуса',enclosure?.source||''],['Рейки, число мест',p.rows.join(' / ')],
       ['Сеть',p.supply===undefined?'Не указана':(M.supplyNames[p.supply]||p.supply)],
       ['Фазы',M.phaseSummary(p).map(item=>item.label+' — аппаратов '+item.devices+', проводников '+item.links).join('; ')],
+      ['Ввод питания',p.inlet?([p.inlet.cable.mark,p.inlet.cable.cores+'×'+String(p.inlet.cable.section).replace('.',','),'мм²',p.inlet.system,'· место ввода: '+({top:'сверху',bottom:'снизу',left:'слева',right:'справа'})[p.inlet.side]].join(' ')):'Не задан'],
       ['Аппаратов',p.devices.length],['Соединений',p.links.length],
       ['Проверка наложений',checkStatus],
       ['Порты', 'Обозначения условные. Сверьте клеммы с паспортом конкретного артикула.']];
     const bom = [['Маркировка','Аппарат','Производитель','Артикул','Модулей','Кол-во','Паспортная ширина, мм','Номиналы','Статус данных','Источник'],
       ...M.bom(p).map(part=>[part.tags.join(', '),part.name,part.brand,part.sku,part.width,part.quantity,part.widthMm,part.rating,
-        part.status==='template'?'Условный шаблон':part.status==='rounded'?'Посадочное место округлено':'Данные производителя',part.source])];
+        part.status==='template'?'Условный шаблон':part.status==='rounded'?'Посадочное место округлено':'Данные производителя',part.source]),
+      ...(p.inlet?[['Ввод','Кабель '+p.inlet.cable.mark,'—','—','—',1,'—',
+        p.inlet.cable.cores+'×'+String(p.inlet.cable.section).replace('.',',')+' мм² · '+p.inlet.system,'Задание проектировщика','Параметры ввода в проекте']]:[])];
     const colors={blue:'Синий',red:'Красный',green:'Зелёный',gray:'Серый',orange:'Оранжевый',purple:'Фиолетовый'};
+    const coreColors={L:'Коричневый',L1:'Коричневый',L2:'Чёрный',L3:'Серый',N:'Синий',PE:'Жёлто-зелёный',PEN:'Жёлто-зелёный'};
+    const inletRows = p.inlet ? M.inletCores(p).map(core=>{
+      const connection=(p.inlet.connections||[]).find(item=>item.core===core.name);
+      return ['Ввод '+core.label,'Кабель ввода · '+p.inlet.cable.mark,
+        connection?end({device:connection.device,pin:connection.pin}):'Не подключена',core.name,coreColors[core.name]||'',
+        'Подвод к точке ввода · '+({top:'сверху',bottom:'снизу',left:'слева',right:'справа'})[p.inlet.side],'','','',
+        'Ввод питания: жила '+core.name,'Проверка наложений не применяется',p.inlet.cable.section];
+    }) : [];
     const wires = [['Маркировка','Откуда','Куда','Фаза','Цвет проекта','Трасса','Длина в единицах эскиза','Пересечения корпусов','Наложения трасс','Статус','Проверка наложений','Сечение, мм²'],
+      ...inletRows,
       ...p.links.map(link=>{
         const route=paths.get(link.id);
         const mode=link.via?.length ? 'Ручной эскиз маршрута' : 'Автоматический эскиз маршрута';
