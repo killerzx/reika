@@ -215,9 +215,11 @@ const Studio = (() => {
     const lines = p.lines || [];
     const installed = lines.reduce((sum, line) => sum + line.power, 0);
     const design = installed;
+    // Перекос фаз имеет смысл только в трёхфазной сети.
+    const names = p.supply === 400 ? ['L1','L2','L3'] : ['L'];
     return { count:lines.length, installed, design, current:lines.reduce((sum, line) => sum + lineCurrent(line), 0),
-      byPhase:inletCores(p).map(core => ({ phase:core.label,
-        power:lines.filter(line => line.phase === core.name).reduce((sum, line) => sum + line.power, 0) })) };
+      byPhase:names.map(name => ({ phase:name,
+        power:lines.filter(line => (line.phase || (p.supply === 400 ? '' : 'L')) === name).reduce((sum, line) => sum + line.power, 0) })) };
   }
 
   function defaultInlet(project, rows) {
