@@ -944,10 +944,11 @@ const RailEditor = (() => {
         ' | ' + (fault.complete && select.complete && thermal.complete ? 'Проверено' : 'Не хватает данных');
       q('sel-chart').innerHTML = select.rows.length ? SEL.chartSvg(select.rows) : '';
     }
+    q('calcs-panel').addEventListener('toggle', e => { if (e.currentTarget.open) updateCalcs(); });
     q('source-form').onsubmit = e => {
       e.preventDefault();
       const f = e.currentTarget.elements;
-      const source = {mode:f.mode.value};
+      const source = {...(project().source || {}), mode:f.mode.value};
       for (const key of ['kVA','uk','sk','ambient']) {
         if (f[key].value !== '') source[key] = Number(f[key].value);
       }
