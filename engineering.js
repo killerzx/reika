@@ -80,6 +80,42 @@ const StudioCalc = (() => {
     };
   }
 
+  // Предпочтительный ряд номиналов автоматических выключателей бытового назначения.
+  // Источник: ГОСТ IEC 60898-1-2020, ряд номинальных токов 6…125 А.
+  const breakerSeriesGost = Object.freeze([6,8,10,13,16,20,25,32,40,50,63,80,100,125]);
+  const breakerSource = 'ГОСТ IEC 60898-1-2020 (ряд номинальных токов), ПУЭ 7-е изд. п. 3.1.4 и 3.1.11';
+  const protectionSource = 'ПУЭ 7-е изд. п. 3.1.11; ГОСТ Р 50571.4.43 (условие Ib ≤ In ≤ Iz, I2 ≤ 1,45·Iz)';
+
+  // Подбор номинала с проверкой координации защиты и проводника.
+  // I2 — ток гарантированного срабатывания: для бытовых автоматов 1,45·In
+  // (ГОСТ IEC 60898-1-2020), для промышленных допускается 1,3·In по ГОСТ IEC 60947-2.
+  function selectBreaker({ current: designCurrent, iz, curve = 'C', i2Factor = 1.45, series = breakerSeriesGost }) {
+    range(designCurrent, 0.1, 10000, 'расчётный ток');
+    range(i2Factor, 1.1, 2, 'коэффициент I2');
+    if (!['B','C','D'].includes(curve)) throw Error('Характеристика расцепления: B, C или D.');
+    if (iz !== undefined && (!Number.isFinite(iz) || iz <= 0)) throw Error('Допустимый ток проводника должен быть положительным.');
+    const rating = series.find(value => value >= designCurrent);
+    if (rating === undefined) {
+      return { rating:null, ok:false, checks:[], source:protectionSource,
+        note:'Расчётный ток больше верхнего номинала ряда. Нужен аппарат по ГОСТ IEC 60947-2.' };
+    }
+    const checks = [];
+    checks.push({ name:'Номинал не ниже расчётного тока (Ib ≤ In)', pass:rating >= designCurrent,
+      detail:'Ib = ' + decimal(designCurrent) + ' А, In = ' + decimal(rating) + ' А' });
+    let i2 = round(rating * i2Factor);
+    if (iz !== undefined) {
+      checks.push({ name:'Номинал не выше допустимого тока проводника (In ≤ Iz)', pass:rating <= iz,
+        detail:'In = ' + decimal(rating) + ' А, Iz = ' + decimal(iz) + ' А' });
+      checks.push({ name:'Координация защиты от перегрузки (I2 ≤ 1,45·Iz)', pass:i2 <= round(1.45 * iz, 2),
+        detail:'I2 = ' + decimal(i2) + ' А, 1,45·Iz = ' + decimal(1.45 * iz) + ' А' });
+    } else {
+      checks.push({ name:'Допустимый ток проводника не задан', pass:false,
+        detail:'Без Iz проверка In ≤ Iz и I2 ≤ 1,45·Iz не выполнена — недостаточно данных.' });
+    }
+    return { rating, curve, i2, ok:checks.every(check => check.pass), checks,
+      formula:'Ib ≤ In ≤ Iz; I2 ≤ 1,45·Iz', source:protectionSource };
+  }
+
   // Подбор ближайшего стандартного номинала из ряда, не меньшего расчётного тока.
   const ratingSeries = Object.freeze([6,10,13,16,20,25,32,40,50,63,80,100,125,160,200,250]);
   function nearestRating(amperes) {
@@ -153,7 +189,8 @@ const StudioCalc = (() => {
   }
 
   return {resistivity, current, voltageDrop, breaker, nearestRating, ratingSeries,
-    ampacity, sections, methods, ambientFactor, selectSection, lineCheck};
+    ampacity, sections, methods, ambientFactor, selectSection, lineCheck,
+    breakerSeriesGost, breakerSource, protectionSource, selectBreaker};
 })();
 
 if (typeof module !== 'undefined') module.exports = StudioCalc;

@@ -19,6 +19,10 @@ const Studio = (() => {
   // Цвета жил по ПУЭ 1.1.29 и ГОСТ 33542: L1 коричневый, L2 чёрный, L3 серый, N синий, PE жёлто-зелёный.
   const coreColors = Object.freeze({L:'#8a5a3b',L1:'#8a5a3b',L2:'#232323',L3:'#6e6e6e',N:'#2879cd',PE:'#2f8f3d',PEN:'#2f8f3d'});
   const coreNames = Object.freeze({L:'L',L1:'L1',L2:'L2',L3:'L3',N:'N',PE:'PE',PEN:'PEN'});
+  const wireMaterials = Object.freeze({copper:'Медь', aluminium:'Алюминий'});
+  const wireLugs = Object.freeze({none:'Без наконечника', tulip:'Ножевой', tube:'Трубчатый', ring:'Кольцевой', fork:'Вилка'});
+  const layingMethods = Object.freeze({conduit:'Труба', duct:'Кабельный канал', tray:'Лоток', wall:'Открыто по стене', ground:'В земле'});
+  const calcModes = Object.freeze({auto:'Автоматический', manual:'Ручной'});
   const cableMarks = Object.freeze(['ВВГнг(А)-LS','ВВГнг(А)-FRLS','ВВГнг(А)-LSLTx','NYM','ПВС']);
   const wireColors = Object.freeze({blue:'#2879cd',red:'#ca3f52',green:'#218165',gray:'#596875',orange:'#bf6b20',purple:'#815ac2'});
   const geometry = {left:100, top:125, pitch:24, stride:103, height:62};
@@ -130,14 +134,26 @@ const Studio = (() => {
       pairs.add(pair);
       ids.add(link.id);
       tags.add(link.tag.trim());
-      const {color,via,section,phase}=link;
-      if(phase!==undefined&&!allPhases.includes(phase)) throw Error('Фаза проводника: L1, L2, L3, N или PE.');
+      const {color,via,section,phase,mark,material,cores,length,lug,laying,calcMode,locked}=link;
+      if(phase!==undefined&&!allPhases.includes(phase)) throw Error('Фаза проводника: L1, L2, L3, N, PE или PEN.');
       if(section!==undefined&&(!Number.isFinite(section)||section<0.14||section>300)) throw Error('Сечение должно быть от 0,14 до 300 мм².');
       if(color!==undefined&&!own(wireColors,color)) throw Error('Неизвестный цвет провода.');
+      if(mark!==undefined&&!text(mark,40)) throw Error('Марка провода — до 40 символов.');
+      if(material!==undefined&&!own(wireMaterials,material)) throw Error('Материал проводника: медь или алюминий.');
+      if(cores!==undefined&&(!Number.isInteger(cores)||cores<1||cores>5)) throw Error('Число жил провода: от 1 до 5.');
+      if(length!==undefined&&(!Number.isFinite(length)||length<0.01||length>500)) throw Error('Длина проводника: от 0,01 до 500 м.');
+      if(lug!==undefined&&!own(wireLugs,lug)) throw Error('Неизвестный тип наконечника.');
+      if(laying!==undefined&&!own(layingMethods,laying)) throw Error('Неизвестный способ прокладки.');
+      if(calcMode!==undefined&&!own(calcModes,calcMode)) throw Error('Режим расчёта сечения: автоматический или ручной.');
+      if(locked!==undefined&&typeof locked!=='boolean') throw Error('Признак блокировки проводника указан неверно.');
       if(via!==undefined&&(!Array.isArray(via)||via.length>16||via.some(pt=>!pt||
           ![pt.x,pt.y].every(n=>Number.isFinite(n)&&n>=0&&n<=1600)))) throw Error('Некорректные точки трассы.');
       return {id:link.id,tag:link.tag.trim(),a,b,...(section===undefined?{}:{section}),...(color===undefined?{}:{color}),
-        ...(phase===undefined?{}:{phase}),...(via===undefined?{}:{via:via.map(({x,y})=>({x,y}))})};
+        ...(phase===undefined?{}:{phase}),...(mark===undefined?{}:{mark:mark.trim()}),
+        ...(material===undefined?{}:{material}),...(cores===undefined?{}:{cores}),
+        ...(length===undefined?{}:{length}),...(lug===undefined?{}:{lug}),...(laying===undefined?{}:{laying}),
+        ...(calcMode===undefined?{}:{calcMode}),...(locked===undefined?{}:{locked}),
+        ...(via===undefined?{}:{via:via.map(({x,y})=>({x,y}))})};
     });
   }
 
@@ -508,6 +524,7 @@ const Studio = (() => {
   return {catalog,geometry,wireColors,phases,supplyNames,empty,validate,add,move,editDevice,remove,connect,disconnect,renameLink,editLink,bom,
     diagram,history,record,undo,redo,zoom,snap,railTarget,csvCell,demo,demos,terminals,terminalRows,setTerminal,
     phaseSummary,phaseWarnings,diagramPositions,inletCores,inletTarget,inletChecks,inletSides,earthing,coreColors,cableMarks,
+    wireMaterials,wireLugs,layingMethods,calcModes,inletSidesList:inletSides,
     setInlet:(p,patch)=>validate({...p,inlet:{...p.inlet,...patch}}),lineCurrent,lineSummary,lineSides,cableMarksList,
     addLine:(p,line)=>validate({...p,lines:[...(p.lines||[]),line]}),
     editLine:(p,id,patch)=>validate({...p,lines:(p.lines||[]).map(item=>item.id===id?{...item,...patch}:item)}),
