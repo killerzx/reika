@@ -244,6 +244,14 @@ const RailEditor = (() => {
         height:Math.max(g.top+project().rows.length*g.stride+25,...points.map(p=>p.y+50))};
     }
     function fit() {
+      if(mode==='diagram'){
+        const model=StudioLine.layout(project());
+        const bounds=canvas.getBoundingClientRect();
+        const k=Math.max(.2,Math.min(1.6,(bounds.width-20)/model.width,(bounds.height-20)/model.height));
+        view={x:(bounds.width-model.width*k)/2,y:(bounds.height-model.height*k)/2,k};
+        draw();
+        return;
+      }
       const {width,height} = panelSize();
       const bounds = canvas.getBoundingClientRect();
       const k = Math.max(.2,Math.min(1.3,(bounds.width-20)/width,(bounds.height-20)/height));
@@ -262,6 +270,14 @@ const RailEditor = (() => {
     }
     function draw(print=false) {
       const bounds=canvas.getBoundingClientRect();
+      if(mode==='diagram'){
+        const model=StudioLine.draw(canvas,project(),{selected});
+        canvas.setAttribute('viewBox','0 0 '+Math.max(1,print?model.width:bounds.width)+' '+Math.max(1,print?model.height:bounds.height));
+        q('scale').textContent=Math.round(view.k*100)+'%';
+        canvas.firstElementChild?.setAttribute('transform',print?'':`translate(${view.x} ${view.y}) scale(${view.k})`);
+        canvas.dataset.diagramWidth=model.width;
+        return model;
+      }
       const {width,height}=panelSize();
       canvas.setAttribute('viewBox',print?'0 32 '+width+' '+(height-32):'0 0 '+Math.max(1,bounds.width)+' '+Math.max(1,bounds.height));
       q('scale').textContent=Math.round(view.k*100)+'%';
@@ -551,6 +567,11 @@ const RailEditor = (() => {
       finally { action('pdf').disabled=false; }
     };
     action('svg').onclick=()=>{
+      if(mode==='diagram'){
+        const result=StudioLine.toSvg(project());
+        download('reika-diagram.svg',result.xml,'image/svg+xml');
+        return;
+      }
       const {width,height}=panelSize();
       const svg=V.svgDoc(width,height,canvas.firstElementChild,project().title+' · Эскиз');
       svg.append(V.el('text',{x:58,y:height+15,'font-size':11,fill:'#294358'},'Эскиз · условные порты · не для монтажа'));
@@ -632,6 +653,15 @@ const RailEditor = (() => {
       }
       const path=e.target.closest('[data-wire]');
       if(path){beginRoute(path.dataset.wire);return;}
+      const lineId=mode==='diagram'?e.target.closest('[data-line-node]')?.dataset.lineNode:null;
+      if(lineId){
+        const model=StudioLine.layout(project());
+        const node=model.nodes.find(item=>item.id===lineId);
+        drag={pointer:e.pointerId,origin:point(e),line:node,start:view};
+        selected=lineId;render();
+        canvas.setPointerCapture(e.pointerId);
+        return;
+      }
       const id=e.target.closest('[data-id]')?.dataset.id;
       const d=project().devices.find(d=>d.id===id);
       const origin=point(e);
@@ -642,11 +672,15 @@ const RailEditor = (() => {
       if(drag?.pointer!==e.pointerId) return;
       const p=point(e),dx=p.x-drag.origin.x,dy=p.y-drag.origin.y;
       if(Math.hypot(dx,dy)>4) drag.moved=true;
-      if(drag.d&&mode==='layout'&&drag.moved) {
+      if(drag.line&&drag.moved) {
+        drag.delta={x:Math.round(dx/view.k),y:Math.round(dy/view.k)};
+        const group=canvas.querySelector('[data-line-node="'+drag.line.id+'"]');
+        group?.setAttribute('transform',`translate(${drag.delta.x} ${drag.delta.y})`);
+      } else if(drag.d&&mode==='layout'&&drag.moved) {
         const w=world(p);
         drag.ghost=M.railTarget(w.x-drag.offset,w.y,project().rows);
         draw();
-      } else if(!drag.d) {
+      } else if(!drag.d&&!drag.line) {
         view={...drag.start,x:drag.start.x+dx,y:drag.start.y+dy};
         positionStage();
       }
@@ -654,6 +688,15 @@ const RailEditor = (() => {
     canvas.onpointerup=e=>{
       if(drag?.pointer!==e.pointerId) return;
       const current=drag;drag=null;
+      if(current.line){
+        const delta=current.delta||{x:0,y:0};
+        if(delta.x||delta.y){
+          const target={x:Math.max(0,Math.round(current.line.x+delta.x)),y:Math.max(0,Math.round(current.line.y+delta.y))};
+          commit(p=>M.validate({...p,diagram:{...(p.diagram||{}),[current.line.id]:target}}),'Элемент схемы перемещён вручную.');
+        }
+        render();
+        return;
+      }
       if(current.d) {
         selected=current.d.id;
         if(current.ghost) commit(p=>M.move(p,selected,current.ghost.row,current.ghost.slot));

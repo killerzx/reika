@@ -153,10 +153,28 @@ const Studio = (() => {
         throw Error('Фаза «' + item.phase + '» не подходит к сети ' + supplyNames[supply] + '.');
       }
     }
-    return {version:2,...(supply===undefined?{}:{supply}),title:project.title.trim(),enclosure:project.enclosure,rows,devices,links};
+    const diagram = diagramPositions(project.diagram, devices);
+    return {version:2,...(supply===undefined?{}:{supply}),title:project.title.trim(),enclosure:project.enclosure,rows,devices,links,
+      ...(diagram===undefined?{}:{diagram})};
   }
 
   // Сводка по фазам: сколько аппаратов и проводников отнесено к каждой фазе.
+  // Ручные смещения элементов однолинейной схемы. Позиции удалённых аппаратов отбрасываются.
+  function diagramPositions(raw, devices) {
+    if (raw === undefined || raw === null) return undefined;
+    if (typeof raw !== 'object' || Array.isArray(raw)) throw Error('Некорректное положение элементов схемы.');
+    const ids = new Set(devices.map(d=>d.id)), out = {};
+    for (const [id, pos] of Object.entries(raw)) {
+      if (!ids.has(id)) continue;
+      if (!pos || !Number.isFinite(pos.x) || !Number.isFinite(pos.y) ||
+          pos.x < 0 || pos.y < 0 || pos.x > 6000 || pos.y > 6000) {
+        throw Error('Некорректное положение элемента схемы.');
+      }
+      out[id] = {x: Math.round(pos.x), y: Math.round(pos.y)};
+    }
+    return Object.keys(out).length ? out : undefined;
+  }
+
   function phaseSummary(p) {
     // Показываем все фазы выбранной сети, даже если к ним пока ничего не отнесено.
     const order = [...(p.supply === undefined ? allPhases : supplyPhases[p.supply]), undefined];
@@ -340,6 +358,6 @@ const Studio = (() => {
 
   return {catalog,geometry,wireColors,phases,supplyNames,empty,validate,add,move,editDevice,remove,connect,disconnect,renameLink,editLink,bom,
     diagram,history,record,undo,redo,zoom,snap,railTarget,csvCell,demo,demos,terminals,terminalRows,setTerminal,
-    phaseSummary,phaseWarnings};
+    phaseSummary,phaseWarnings,diagramPositions};
 })();
 if (typeof module !== 'undefined') module.exports = Studio;
