@@ -33,7 +33,14 @@ const RailEditor = (() => {
       <details class="export-menu"><summary>Экспорт</summary><div class="group"><button data-act="json">JSON</button><button data-act="pdf">PDF</button><button data-act="svg">SVG</button><button data-act="dxf">DXF</button><button data-act="xlsx">XLSX</button></div></details><details class="export-menu" data-act="history-menu"><summary>История</summary><div class="menu-body" data-history></div></details>
       <details class="export-menu" data-act="share-menu"><summary>Ссылка</summary><div class="menu-body" data-share></div></details><button data-act="print">Печать / PDF</button><button class="primary" data-act="save">Сохранить</button></div></div>
       <p class="editor-status" role="status" data-status></p>
-      <div class="editor-grid"><aside class="editor-side"><h2>Добавить аппарат</h2><label>Производитель<select data-brand><option value="">Все производители</option></select></label><input data-filter aria-label="Поиск оборудования" placeholder="Поиск по названию или артикулу"><div data-parts class="parts"></div><div class="group list-pages" data-part-pages></div></aside>
+      <div class="editor-grid"><aside class="editor-side"><h2>Добавить аппарат</h2><label>Производитель<select data-brand><option value="">Все производители</option></select></label><input data-filter aria-label="Поиск оборудования" placeholder="Поиск по названию или артикулу"><div data-parts class="parts"></div>      <div class="group list-pages" data-part-pages></div><button data-act="catalog" type="button">Открыть каталог…</button></aside>
+      <dialog data-catalog class="catalog-dialog"><form method="dialog"><div class="group between"><h2>Каталог оборудования</h2><button value="close">Закрыть</button></div>
+      <div class="catalog-filters"><label>Производитель<select name="brand"></select></label><label>Тип<select name="kind"></select></label>
+      <label>Полюса<select name="poles"></select></label><label>Ток, А<select name="current"></select></label>
+      <label>Поиск<input name="query" placeholder="Серия, модель, артикул"></label></div>
+      <p class="fine" data-catalog-count></p>
+      <div class="table-wrap"><table><thead><tr><th>Производитель</th><th>Модель</th><th>Артикул</th><th>Номинал</th><th>Мод.</th><th>Данные</th><th></th></tr></thead><tbody data-catalog-rows></tbody></table></div>
+      </form></dialog>
       <section class="canvas-card" aria-label="Композиция щита"><div class="canvas-tools">
       <button data-act="layout" aria-pressed="true">Компоновка</button><button data-act="wiring" aria-pressed="false">Провода</button><button data-act="diagram" aria-pressed="false">Однолинейная</button>
       <button data-act="out" aria-label="Уменьшить">−</button><output data-scale></output><button data-act="in" aria-label="Увеличить">+</button>
@@ -499,6 +506,44 @@ const RailEditor = (() => {
       commit(p=>M.connect(p,newId(),JSON.parse(f.a.value),JSON.parse(f.b.value)));
     };
     action('remove').onclick=()=>commit(p=>M.remove(p,selected));
+    const kindLabels={breaker:'Автомат',rcd:'УЗО',rcbo:'Дифавтомат',contactor:'Контактор',relay:'Реле',meter:'Счётчик',busbar:'Шина',terminal:'Клеммник'};
+    const poleCount=part=>Number(/(\d)\s*P/.exec(part.rating||'')?.[1]||(part.kind==='breaker'?part.width:0));
+    const ampCount=part=>Number(/[CBRD](\d+)/.exec(part.rating||'')?.[1]||0);
+    const catalogEntries=()=>Object.entries(M.catalog.devices).map(([key,part])=>({key,part}));
+    let catalogReady=false;
+    function prepareCatalog(){
+      if(catalogReady)return;
+      catalogReady=true;
+      const form=q('catalog').querySelector('form'), entries=catalogEntries();
+      const fill=(select,label,values)=>{select.replaceChildren(new Option(label,''),...values.map(v=>new Option(String(v[0]),String(v[1]))));};
+      fill(form.elements.brand,'Все производители',[...new Set(entries.map(e=>e.part.brand).filter(Boolean))].sort().map(v=>[v,v]));
+      fill(form.elements.kind,'Все типы',Object.entries(kindLabels));
+      fill(form.elements.poles,'Все полюса',[1,2,3,4].map(v=>[v+'P',v]));
+      fill(form.elements.current,'Любой ток',[...new Set(entries.map(e=>ampCount(e.part)).filter(Boolean))].sort((a,b)=>a-b).map(v=>[v+' А',v]));
+      for(const field of ['brand','kind','poles','current'])form.elements[field].onchange=renderCatalog;
+      form.elements.query.oninput=renderCatalog;
+    }
+    function renderCatalog(){
+      const form=q('catalog').querySelector('form'), f=form.elements;
+      const query=f.query.value.trim().toLowerCase();
+      const rows=catalogEntries().filter(({part})=>
+        (!f.brand.value||part.brand===f.brand.value)&&(!f.kind.value||part.kind===f.kind.value)&&
+        (!f.poles.value||String(poleCount(part))===f.poles.value)&&
+        (!f.current.value||part.rating&&new RegExp('(?:^|[^\\d])'+f.current.value+'(?:[^\\d]|$)').test(part.rating))&&
+        (!query||[part.name,part.sku,part.brand,part.rating,part.series].filter(Boolean).join(' ').toLowerCase().includes(query)));
+      q('catalog-count').textContent='Найдено: '+rows.length+'. Показаны первые 60. Условные шаблоны помечены отдельно.';
+      q('catalog-rows').replaceChildren(...rows.slice(0,60).map(({key,part})=>{
+        const tr=html('tr'), add=html('button','Добавить');
+        add.type='button';
+        add.onclick=()=>{q('catalog').close();commit(p=>M.add(p,key,newId()),'Аппарат добавлен из каталога.');};
+        const cell=html('td');cell.append(add);
+        tr.append(...[part.brand||'—',part.name,part.sku||'—',part.rating||'—',part.width,
+          part.status==='template'?'Шаблон':part.status==='rounded'?'Округлено':'Данные производителя'].map(v=>html('td',v)),cell);
+        return tr;
+      }));
+      if(!rows.length)q('catalog-rows').append(html('tr'));
+    }
+    action('catalog').onclick=()=>{prepareCatalog();renderCatalog();q('catalog').showModal();};
     action('undo').onclick=()=>{history=M.undo(history);status('Действие отменено.');render();};
     action('redo').onclick=()=>{history=M.redo(history);status('Действие повторено.');render();};
     action('save').onclick=store;
