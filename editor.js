@@ -51,6 +51,7 @@ const RailEditor = (() => {
       <button data-act="board-del">Удалить</button>
       <button data-act="board-connect">Соединить щиты</button>
       <button data-act="scheme">Схема проекта</button>
+      <button data-act="mount">Физическая компоновка</button>
       <button data-act="expand-all">Развернуть все</button>
       <button data-act="collapse-all">Свернуть все</button>
       <button data-act="project-check">Проверить проект</button>
@@ -99,6 +100,23 @@ const RailEditor = (() => {
       <button type="button" data-act="unique-tags">Сделать обозначения уникальными</button>
       <label>Перейти к аппарату другого щита<select data-jump></select></label>
       <button type="button" data-act="jump">Открыть аппарат</button></details>
+      <details data-wires-panel open><summary>Провода: свойства и группа</summary>
+      <form data-wire-form><p class="fine" data-wire-empty>Щёлкните провод на виде «Провода».</p>
+      <div data-wire-fields hidden><label>Маркировка<input name="tag" maxlength="24"></label>
+      <div class="pair"><label>Сечение, мм²<input name="section" type="number" step="any" min="0.14" max="300"></label>
+      <label>Фаза<select name="phase"><option value="">Не указана</option><option value="L">L</option><option value="L1">L1</option><option value="L2">L2</option><option value="L3">L3</option><option value="N">N</option><option value="PE">PE</option><option value="PEN">PEN</option></select></label></div>
+      <div class="pair"><label>Цвет<select name="color"></select></label>
+      <label>Марка провода<input name="mark" maxlength="40" placeholder="ПуГВ, ВВГнг"></label></div>
+      <div class="pair"><label>Длина, м<input name="length" type="number" step="any" min="0.01" max="500"></label>
+      <label class="mount-check"><input name="locked" type="checkbox"> Зафиксировать</label></div>
+      <div class="group"><button>Применить</button><button type="button" data-act="wire-via">Точка трассы</button>
+      <button type="button" data-act="wire-delete">Удалить провод</button><button type="button" data-act="wire-show">Соединения аппарата</button></div>
+      <p class="fine" data-wire-status></p></div></form>
+      <h3>Групповая правка</h3><form data-wire-group-form>
+      <label>Проводники<select name="tags" multiple size="6"></select></label>
+      <div class="pair"><label>Сечение, мм²<input name="section" type="number" step="any" min="0.14" max="300"></label>
+      <label>Марка<input name="mark" maxlength="40"></label></div>
+      <button>Применить к выбранным</button></form></details>
       <details data-calcs-panel><summary>КЗ, селективность и нагрев</summary>
       <form data-source-form><label>Источник<select name="mode"><option value="transformer">Трансформатор</option><option value="grid">Сеть</option></select></label>
       <div class="pair"><label>Мощность, кВ·А<input name="kVA" type="number" step="any" min="1" max="25000"></label>
@@ -106,7 +124,8 @@ const RailEditor = (() => {
       <div class="pair"><label>Sk сети, МВ·А<input name="sk" type="number" step="any" min="1" max="500"></label>
       <label>Температура, °C<input name="ambient" type="number" step="any" min="-40" max="60"></label></div>
       <button>Применить параметры</button></form>
-      <div data-calc-summary class="fine"></div><div data-sel-chart></div></details>
+      <div data-calc-summary class="fine"></div><div data-sel-chart></div>
+      <button type="button" data-act="sel-full">График селективности на весь экран</button></details>
       <details data-projects-panel><summary>Сохранённые проекты</summary>
       <div data-projects-list></div><p class="fine" data-autosave>Автосохранение включается в локальном режиме.</p>
       <button type="button" data-act="save-copy">Создать копию проекта</button>
@@ -167,6 +186,10 @@ const RailEditor = (() => {
       <details><summary>Добавить по перечню</summary><form data-proposal><label>Количество и тип или артикул<textarea name="brief" rows="3" placeholder="3 автомата&#10;1 УЗО" required></textarea></label>
       <button>Проверить перечень</button></form><p data-proposal-preview class="fine"></p><button data-act="apply-proposal" hidden>Разместить аппараты</button></details>
       <p class="fine">Эскиз. Положение портов и размеры условны. Требуется инженерная проверка перед монтажом.</p></aside></div>
+      <dialog data-sel-dialog class="sel-dialog"><div class="sel-full-head"><h2>Время-токовые характеристики</h2>
+      <div class="group"><button type="button" data-act="sel-svg">Скачать SVG</button><button type="button" data-act="sel-close">Закрыть</button></div></div>
+      <div data-sel-toggles class="sel-toggles"></div><div data-sel-full class="sel-full-body"></div>
+      <p class="fine">Оси логарифмические. Кривые — приближение по ГОСТ IEC 60898-1; таблицы селективности производителя не встроены.</p></dialog>
       <section class="records" data-records><div class="group between"><h2>Спецификация</h2><button data-act="csv">Скачать CSV</button></div>
       <div class="table-wrap"><table><thead><tr><th>Маркировка</th><th>Аппарат</th><th>Производитель</th><th>Артикул</th><th>Модулей</th><th>Кол-во</th></tr></thead><tbody data-bom></tbody></table></div>
       <div class="group between"><h2>Журнал соединений</h2><button data-act="wire-csv">Скачать журнал CSV</button></div><p data-wire-check role="status"></p><div data-links></div></section>`;
@@ -884,7 +907,9 @@ const RailEditor = (() => {
           const path=svg('polyline',{points,class:'wire-path',stroke:wire.stroke,'data-wire':wire.id,
             'stroke-dasharray':wire.crosses.length?'5 3':''});
           const label=wire.points[Math.ceil((wire.points.length-1)/2)];
-          stage.append(hit,path,svg('text',{x:label.x+4,y:label.y-4,class:'wire-label','pointer-events':'none'},wire.tag));
+          const text=[wire.tag,wire.section?wire.section+' мм²':'',wire.phase||'',wire.length?wire.length+' м':'']
+            .filter(Boolean).join(' · ');
+          stage.append(hit,path,svg('text',{x:label.x+4,y:label.y-4,class:'wire-label','pointer-events':'none'},text));
         }
       }
       if(mode!=='diagram'){drawInlet(stage);drawLines(stage);}
@@ -944,6 +969,61 @@ const RailEditor = (() => {
         ' | ' + (fault.complete && select.complete && thermal.complete ? 'Проверено' : 'Не хватает данных');
       q('sel-chart').innerHTML = select.rows.length ? SEL.chartSvg(select.rows) : '';
     }
+    const wireForm = q('wire-form');
+    for (const [key, value] of Object.entries(M.wireColors)) {
+      const option = document.createElement('option');
+      option.value = key; option.textContent = value;
+      wireForm.elements.color.append(option);
+    }
+    function fillWireForm() {
+      const link = project().links.find(item => item.id === wireId);
+      q('wire-empty').hidden = !!link;
+      q('wire-fields').hidden = !link;
+      if (!link) return;
+      const f = name => wireForm.elements.namedItem(name);
+      f('tag').value = link.tag; f('section').value = link.section ?? '';
+      f('phase').value = link.phase || ''; f('color').value = link.color || Object.keys(M.wireColors)[0];
+      f('mark').value = link.mark || ''; f('length').value = link.length ?? '';
+      f('locked').checked = !!link.locked;
+    }
+    wireForm.onsubmit = e => {
+      e.preventDefault();
+      const link = project().links.find(item => item.id === wireId);
+      if (!link) return;
+      const form = e.currentTarget;
+      const field = name => form.elements.namedItem(name);
+      const patch = {tag:field('tag').value, color:field('color').value, phase:field('phase').value || undefined,
+        mark:field('mark').value || undefined, locked:field('locked').checked};
+      if (field('section').value !== '') patch.section = Number(field('section').value);
+      if (field('length').value !== '') patch.length = Number(field('length').value);
+      try { commit(pr => M.editLink(pr, link.id, patch), 'Свойства провода сохранены.'); fillWireForm(); }
+      catch (error) { q('wire-status').textContent = error.message; }
+    };
+    action('wire-via').onclick = () => { if (wireId) beginRoute(wireId); };
+    action('wire-delete').onclick = () => {
+      if (!wireId) return;
+      try { commit(pr => M.disconnect(pr, wireId), 'Провод удалён.'); wireId = undefined; fillWireForm(); }
+      catch (error) { q('wire-status').textContent = error.message; }
+    };
+    action('wire-show').onclick = () => {
+      const link = project().links.find(item => item.id === wireId);
+      if (!link) return;
+      status('Соединения аппарата: ' + link.a.device + ' · ' + link.b.device + '. Нажмите провод, чтобы перейти.');
+      draw();
+    };
+    q('wire-group-form').onsubmit = e => {
+      e.preventDefault();
+      const f = e.currentTarget.elements;
+      const ids = [...f.tags.selectedOptions].map(option => option.value);
+      if (!ids.length) { q('wire-status').textContent = 'Выберите проводники в списке.'; return; }
+      const patch = {};
+      if (f.section.value !== '') patch.section = Number(f.section.value);
+      if (f.mark.value !== '') patch.mark = f.mark.value;
+      try {
+        commit(pr => ids.reduce((next, id) => M.editLink(next, id, patch), pr), 'Группа проводов обновлена: ' + ids.length + '.');
+        status('Групповая правка применена.');
+      } catch (error) { q('wire-status').textContent = error.message; }
+    };
     q('calcs-panel').addEventListener('toggle', e => { if (e.currentTarget.open) updateCalcs(); });
     q('source-form').onsubmit = e => {
       e.preventDefault();
@@ -1059,6 +1139,19 @@ const RailEditor = (() => {
       draw();
     }
 
+    function renderWiresPanel() {
+      const select = q('wire-group-form').elements.tags;
+      const current = new Set([...select.selectedOptions].map(option => option.value));
+      select.replaceChildren();
+      for (const link of project().links) {
+        const option = document.createElement('option');
+        option.value = link.id;
+        option.textContent = link.tag + (link.section ? ' · ' + link.section + ' мм²' : '');
+        if (current.has(link.id)) option.selected = true;
+        select.append(option);
+      }
+      fillWireForm();
+    }
     function selectPort(endpoint) {
       if(!portStart){portStart=endpoint;status('Выберите второй порт.');draw();return;}
       const start=portStart;
@@ -1281,6 +1374,43 @@ const RailEditor = (() => {
       action('boards').setAttribute('aria-pressed','true');
       action('scheme').setAttribute('aria-pressed','false');
       fit();
+    };
+    function renderFullChart() {
+      const rows = SEL.project(project()).rows;
+      const allowed = new Set([...q('sel-toggles').querySelectorAll('input:checked')].map(input => input.value));
+      const visible = rows.filter(row => allowed.size === 0 || allowed.has(row.link.tag));
+      q('sel-full').innerHTML = visible.length
+        ? SEL.chartSvg(visible, {width:1200, height:620})
+        : '<p class="fine">Выберите хотя бы одну пару аппаратов.</p>';
+      q('sel-toggles').dataset.rows = JSON.stringify(visible.map(row => row.link.tag));
+    }
+    action('sel-full').onclick=()=>{
+      const rows = SEL.project(project()).rows;
+      const holder = q('sel-toggles');
+      holder.replaceChildren();
+      for (const row of rows) {
+        const label = document.createElement('label');
+        label.className = 'mount-check';
+        const box = document.createElement('input');
+        box.type = 'checkbox'; box.value = row.link.tag; box.checked = true;
+        box.onchange = renderFullChart;
+        label.append(box, document.createTextNode(' ' + row.link.tag + ' · ' + (row.up?.amps || '—') + '/' + (row.down?.amps || '—') + ' А'));
+        holder.append(label);
+      }
+      renderFullChart();
+      q('sel-dialog').showModal();
+    };
+    action('sel-close').onclick=()=>q('sel-dialog').close();
+    action('sel-svg').onclick=()=>{
+      const svg = q('sel-full').querySelector('svg');
+      if (!svg) { status('Нет графика для выгрузки.'); return; }
+      const body = '<?xml version="1.0" encoding="UTF-8"?>\n' + svg.outerHTML;
+      download('reika-selectivity.svg', body, 'image/svg+xml');
+    };
+    action('mount').onclick=()=>{
+      if (typeof StudioMountView==='undefined'){status('Модуль компоновки не загружен.');return;}
+      StudioMountView.open(project(),{boardId:project().id,
+        onChange:next=>{ try{ commit(()=>next,'Физическая компоновка обновлена.'); }catch(error){ status(error.message); } }});
     };
     action('scheme').onclick=()=>{
       mode='scheme';addingVia=false;portStart=undefined;pendingCore=undefined;
@@ -1602,7 +1732,13 @@ const RailEditor = (() => {
         return;
       }
       const path=e.target.closest('[data-wire]');
-      if(path){beginRoute(path.dataset.wire);return;}
+      if(path){
+        wireId=path.dataset.wire;
+        q('wires-panel').open=true;
+        fillWireForm();
+        draw();
+        return;
+      }
 
       const lineId=mode==='diagram'?e.target.closest('[data-line-node]')?.dataset.lineNode:null;
       if(lineId){

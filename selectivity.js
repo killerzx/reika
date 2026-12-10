@@ -92,8 +92,13 @@ const StudioSelectivity = (() => {
     const level = checks.some(item => item.level === 'critical') ? 'critical'
       : checks.some(item => item.level === 'nodata') ? 'nodata'
       : checks.some(item => item.level === 'warning') ? 'warning' : 'ok';
-    return {ok:level === 'ok', level, complete:level !== 'nodata', ratio:round(ratio, 2), checks, sources,
-      tableNote:sources.table};
+    // Полная селективность по таблице производителя не подтверждается без самой таблицы.
+    const cascade = checks.find(item => item.name === 'Каскадное включение по сверхтоку')?.level === 'ok';
+    const zones = checks.filter(item => item.level === 'ok').length;
+    const status = level === 'nodata' ? 'nodata'
+      : cascade ? 'full' : zones >= 2 ? 'partial' : 'unconfirmed';
+    return {ok:level === 'ok', level, status, complete:level !== 'nodata', ratio:round(ratio, 2),
+      checks, sources, tableNote:sources.table};
   }
 
   // Пары аппаратов по межщитовым линиям проекта.

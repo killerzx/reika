@@ -2,6 +2,7 @@
 
 const Studio = (() => {
   const catalog = typeof module === 'undefined' ? StudioCatalog : require('./catalog.js');
+const H = typeof module === 'undefined' ? StudioHardware : require('./hardware.js');
   const limits = {rows:12, slots:36, links:2000};
   const phases = Object.freeze(['L1','L2','L3','N','PE']);
   const supplyNames = Object.freeze({230:'Однофазная · 230 В',400:'Трёхфазная · 400 В'});
@@ -192,8 +193,12 @@ const Studio = (() => {
     const position = rawPosition && Number.isFinite(rawPosition.x) && Number.isFinite(rawPosition.y)
       ? {x:Math.max(0,Math.min(4000,Math.round(rawPosition.x))),y:Math.max(0,Math.min(4000,Math.round(rawPosition.y)))}
       : {x:40,y:40};
+    const mountings = (Array.isArray(project.mountings) ? project.mountings : []).slice(0, 200)
+      .map((item, index) => H.normalizeMounting(item, index));
+    const boardCase = H.normalizeCase(project.case);
     const normalized = {version:2,id,designation,location,position,kind,...(supply===undefined?{}:{supply}),
-      title:project.title.trim(),enclosure:project.enclosure,rows,devices,links};
+      title:project.title.trim(),enclosure:project.enclosure,rows,devices,links,
+      ...(mountings.length?{mountings}:{}),...(boardCase?{case:boardCase}:{})};
     const inlets = supply === undefined ? undefined : inletsOf(project, normalized, rows, devices);
     const inlet = inlets ? inlets[0] : undefined;
     return {...normalized,...(lines.length?{lines}:{}),...(diagram===undefined?{}:{diagram}),
@@ -202,7 +207,7 @@ const Studio = (() => {
 
   // --- Проект из нескольких щитов --------------------------------------
   const boardFields = Object.freeze(['version','id','designation','location','position','supply','title',
-    'enclosure','rows','devices','links','lines','diagram','inlets','inlet','kind']);
+    'enclosure','rows','devices','links','lines','diagram','inlets','inlet','kind','mountings','case']);
   // Условия прокладки межщитовой линии: способ, температура воздуха, группировка,
   // материал и изоляция жил. Расчёт по ним выполняет multi.js.
   const layingCodes = Object.freeze(['A1','A2','B1','B2','C','D1','D2']);
@@ -974,6 +979,21 @@ const Studio = (() => {
         cable:{mark:'ВВГнг(А)-LS',cores:3,section:4,material:'copper',length:46},conditions:{method:'D2',ambient:20,grouped:1,insulation:'pvc'}},
     ];
     p = switchBoard(validate({...p, boardLinks:links}), 'board-1');
+    // Физическая компоновка главного щита: корпус 600×800×200 мм и монтажные элементы.
+    p = validate({...p, case:{width:600, height:800, depth:200, material:'steel', ip:'IP31', ventilation:'none'}});
+    const mounting = (type, x, y, w, h, label) => ({id:'mount-' + type + '-' + x + '-' + y, type, x, y, w, h, rotation:0, label});
+    p = validate({...p, mountings:[
+      mounting('backPanel', 20, 20, 560, 700, 'Монтажная панель'),
+      mounting('dinRail', 30, 70, 520, 35, 'Рейка 1'),
+      mounting('dinRail', 30, 190, 520, 35, 'Рейка 2'),
+      mounting('dinRail', 30, 310, 520, 35, 'Рейка 3'),
+      mounting('duct60', 30, 130, 520, 40, 'Канал над рейкой 2'),
+      mounting('duct40', 30, 250, 520, 30, 'Канал над рейкой 3'),
+      mounting('busN', 30, 700, 180, 12, 'Шина N'),
+      mounting('busPE', 250, 700, 180, 12, 'Шина PE'),
+      mounting('terminal', 470, 660, 7, 60, 'Клемма ввода'),
+      mounting('glandM20', 520, 760, 26, 26, 'Сальник M20'),
+    ]});
     // Пример исходных данных для расчёта КЗ: трансформатор 400 кВ·А, uk = 4 %.
     // Это демонстрационные значения, пользователь заменяет их своими.
     return validate({...p, source:{mode:'transformer', kVA:400, uk:4}});
@@ -989,7 +1009,53 @@ const Studio = (() => {
     ];
   }
 
+
+  // --- Монтажные элементы и корпус ---------------------------------------
+  function withBoard(p, id, change) {
+    const apply = board => board.id === id ? change(board) : board;
+    if (p.id === id) return validate(apply(p));
+    return validate({...p, boards:(p.boards || []).map(apply)});
+  }
+
+  function addMounting(p, boardId, type, at = {}) {
+    if (!H.types[type]) throw Error('Неизвестный тип монтажного элемента.');
+    return withBoard(p, boardId, board => {
+      const preset = H.types[type];
+      const raw = {id:'m-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 5),
+        type, x:at.x ?? 20, y:at.y ?? 20,
+        w:at.w ?? preset.w, h:at.h ?? preset.h, rotation:at.rotation || 0, label:at.label || '', note:at.note || ''};
+      return {...board, mountings:[...(board.mountings || []), raw]};
+    });
+  }
+
+  function editMounting(p, boardId, id, patch) {
+    return withBoard(p, boardId, board => {
+      const list = board.mountings || [];
+      if (!list.some(item => item.id === id)) throw Error('Монтажный элемент не найден.');
+      return {...board, mountings:list.map(item => item.id === id ? {...item, ...patch} : item)};
+    });
+  }
+
+  function removeMounting(p, boardId, id) {
+    return withBoard(p, boardId, board => ({...board,
+      mountings:(board.mountings || []).filter(item => item.id !== id)}));
+  }
+
+  function moveMounting(p, boardId, id, position) {
+    return editMounting(p, boardId, id, {x:position.x, y:position.y});
+  }
+
+  function fixMountings(p, boardId) {
+    return withBoard(p, boardId, board => ({...board,
+      mountings:H.autoFix(board.mountings || [], board.case || null)}));
+  }
+
+  function setCase(p, boardId, patch) {
+    return withBoard(p, boardId, board => ({...board, case:{...(board.case || {width:600,height:800,depth:200}), ...patch}}));
+  }
+
   return {catalog,geometry,wireColors,phases,supplyNames,empty,validate,add,move,editDevice,remove,connect,disconnect,renameLink,editLink,bom,
+    addMounting,editMounting,removeMounting,moveMounting,fixMountings,setCase,hardware:H,
     diagram,history,record,undo,redo,zoom,snap,railTarget,csvCell,demo,demos,terminals,terminalRows,setTerminal,
     phaseSummary,phaseWarnings,diagramPositions,inletCores,inletTarget,inletChecks,inletSides,earthing,coreColors,cableMarks,duplicateDevice,sourceOf,
     allBoards,boardOf,switchBoard,editBoard,addBoard,duplicateBoard,removeBoard,moveBoard,

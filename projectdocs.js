@@ -14,6 +14,7 @@ const StudioDocs = (() => {
   const SC = typeof module === 'undefined' ? StudioShortCircuit : require('./shortcircuit.js');
   const SEL = typeof module === 'undefined' ? StudioSelectivity : require('./selectivity.js');
   const TH = typeof module === 'undefined' ? StudioThermal : require('./thermal.js');
+  const H = typeof module === 'undefined' ? StudioHardware : require('./hardware.js');
   const MM = 72 / 25.4;
   const sizes = Object.freeze({A4:[297,210],A3:[420,297],A2:[594,420],A1:[841,594],A0:[1189,841]});
   const paper = E.internals.paper;
@@ -476,6 +477,60 @@ const StudioDocs = (() => {
     return rows;
   }
 
+
+  // Физическая компоновка в миллиметрах: корпус, монтажные элементы, аппараты.
+  function mountPage(board, fonts) {
+    const mounts = board.mountings || [];
+    const box = board.case;
+    if (!box && !mounts.length) return null;
+    const dims = box || {width:600, height:800, depth:200};
+    const page = blank('ФИЗИЧЕСКАЯ КОМПОНОВКА · ' + board.designation + ' · ' +
+      dims.width + '×' + dims.height + '×' + dims.depth + ' мм', board, fonts);
+    const area = {x:paper.margin + 10, y:110, width:paper.width - 2 * paper.margin - 20,
+      height:paper.height - 110 - 150};
+    const scale = Math.min(area.width / dims.width, area.height / dims.height);
+    const ox = area.x, oy = area.y;
+    page.line(ox, oy, ox + dims.width * scale, oy, {color:'0.13 0.2 0.24', width:1.2});
+    page.line(ox, oy + dims.height * scale, ox + dims.width * scale, oy + dims.height * scale,
+      {color:'0.13 0.2 0.24', width:1.2});
+    page.line(ox, oy, ox, oy + dims.height * scale, {color:'0.13 0.2 0.24', width:1.2});
+    page.line(ox + dims.width * scale, oy, ox + dims.width * scale, oy + dims.height * scale,
+      {color:'0.13 0.2 0.24', width:1.2});
+    const rgb = hex => [1, 3, 5].map(index => parseInt(hex.slice(index, index + 2), 16) / 255);
+    for (const item of mounts) {
+      const spec = H.types[item.type] || {category:'', name:item.type};
+      const turned = item.rotation === 90 || item.rotation === 270;
+      const w = (turned ? item.h : item.w) * scale, h = (turned ? item.w : item.h) * scale;
+      page.fillRect(ox + item.x * scale, oy + item.y * scale, w, h,
+        {rgb:rgb(MOUNT_COLORS[spec.category] || '#eef2f1')});
+      page.line(ox + item.x * scale, oy + item.y * scale, ox + item.x * scale + w, oy + item.y * scale,
+        {color:'0.4 0.5 0.47', width:.5});
+      if (w > 30) page.label(ox + item.x * scale + 2, oy + item.y * scale + 8, 5.5,
+        (item.label || spec.name).slice(0, 28), {color:'0.16 0.24 0.22'});
+    }
+    const offsetY = Math.max(0, (dims.height - (board.rows.length * 110 + 80)) / 2);
+    for (const device of board.devices) {
+      const spec = M.catalog.devices[device.part] || {width:1};
+      const x = 20 + device.slot * 17.5, y = 80 + offsetY + device.row * 110;
+      const w = Math.max(17.5, spec.width * 17.5) * scale, h = 90 * scale;
+      page.fillRect(ox + x * scale, oy + y * scale, w, h, {rgb:[0.93, 0.95, 0.94]});
+      page.line(ox + x * scale, oy + y * scale, ox + x * scale + w, oy + y * scale,
+        {color:'0.35 0.45 0.42', width:.4});
+      page.label(ox + x * scale + 1.5, oy + y * scale + 8, 5, device.tag, {color:'0.16 0.24 0.22'});
+    }
+    page.label(area.x, area.y + dims.height * scale + 14, 7,
+      'Размеры в миллиметрах. Элементы типовые: точные размеры и крепление уточняйте по паспорту. Масштаб 1:' +
+        Math.round(1 / scale * 10) / 10, {color:'0.4 0.45 0.42'});
+    const warnings = H.audit(mounts, box);
+    page.label(area.x, area.y + dims.height * scale + 26, 6.5,
+      warnings.length ? 'Замечания: ' + warnings.slice(0, 3).map(item => item.text).join('; ')
+        : 'Наложений и выходов за корпус нет.', {color:warnings.length ? '0.64 0.15 0.17' : '0.2 0.45 0.32'});
+    return page;
+  }
+  const MOUNT_COLORS = Object.freeze({'Рейки':'#d8e2df','Панели':'#e8e2d4','Каналы':'#e2e8f0','Шины':'#f0d9b0',
+    'Клеммы':'#d9e8d4','Блоки':'#d6e0ee','Вводы':'#e7d6e4','Вентиляция':'#d4e8ea','Климат':'#f3d2c4',
+    'Дверь':'#e0d9f0','Заглушки':'#e8e8e8','Крепления':'#e0e6e8'});
+
   // Расчёт токов КЗ: исходные данные и результаты по точкам.
   function faultRows(p) {
     const result = SC.analyze(p);
@@ -566,7 +621,8 @@ const StudioDocs = (() => {
         row.ik ? row.ik.toFixed(2) : '—',
         row.checks.find(item => item.name === 'Зона сверхтока')?.level === 'ok' ? 'Да' : 'Нет',
         row.checks.find(item => item.name === 'Перегрузка')?.level === 'ok' ? 'Да' : 'Нет',
-        row.level === 'ok' ? 'Выполнено' : row.level === 'nodata' ? 'Нет данных' : 'Проверить']);
+        row.status === 'full' ? 'Полная (каскад)' : row.status === 'partial' ? 'Частичная до Ik'
+          : row.status === 'nodata' ? 'Недостаточно данных' : 'Не подтверждена']);
     }
     const pairs = tablePages(p, 'СЕЛЕКТИВНОСТЬ ПОСЛЕДОВАТЕЛЬНЫХ АППАРАТОВ',
       [['Линия',48],['Вышестоящий',140],['In',36],['Кривая',48],['Нижестоящий',140],['In',36],
@@ -677,6 +733,8 @@ const StudioDocs = (() => {
       const layout = blank('КОМПОНОВКА ЩИТА · ' + board.designation, board, fonts);
       boardLayout(layout, board, {x:area.x, y:96, width:area.width, height:area.height - 66});
       pages.push(layout);
+      const physical = mountPage(board, fonts);
+      if (physical) pages.push(physical);
       const wiring = blank('СХЕМА СОЕДИНЕНИЙ · ' + board.designation, board, fonts);
       boardScheme(wiring, board, {x:area.x, y:96, width:area.width, height:area.height - 66},
         {connections:true});

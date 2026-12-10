@@ -222,3 +222,35 @@ output:empty{display:none}
 .conditions legend{padding:0 .3rem;font-size:.8rem;color:#3c5768}
 .ps-board{cursor:move}
 .ps-node{cursor:move}
+
+
+/* Физическая компоновка в миллиметрах */
+.mount-overlay{position:fixed;inset:0;z-index:80;background:rgba(18,30,28,.55);display:flex;align-items:center;justify-content:center;padding:12px}
+.mount-window{background:var(--paper,#f7faf8);border-radius:14px;box-shadow:0 24px 60px rgba(0,0,0,.35);width:min(1500px,100%);height:min(92vh,1000px);display:flex;flex-direction:column;overflow:hidden;border:1px solid #c9d6d2}
+.mount-head{display:flex;justify-content:space-between;align-items:flex-start;gap:16px;padding:14px 18px;border-bottom:1px solid #d8e2de}
+.mount-head h2{margin:0;font-size:20px}
+.mount-head .group{align-items:center;flex-wrap:wrap}
+.mount-check{display:flex;align-items:center;gap:6px;font-size:13px;color:#37514b}
+.mount-body{display:grid;grid-template-columns:250px 1fr 270px;gap:0;min-height:0;flex:1}
+.mount-palette,.mount-props{padding:14px;overflow:auto;border-right:1px solid #dbe4e1;background:#fff}
+.mount-props{border-right:none;border-left:1px solid #dbe4e1}
+.mount-palette h3,.mount-props h3{margin:10px 0 8px;font-size:14px}
+.mount-palette label,.mount-props label{display:block;font-size:12px;color:#3a524c;margin-bottom:8px}
+.mount-palette input,.mount-palette select,.mount-props input,.mount-props select{width:100%;padding:7px 8px;border:1px solid #c6d3cf;border-radius:7px;background:#fbfdfc;font:inherit;font-size:13px}
+.mount-palette button,.mount-props button{margin-top:4px}
+.mount-stage{display:flex;flex-direction:column;min-width:0;min-height:0;background:#eef3f1}
+.mount-stage svg{flex:1;width:100%;min-height:0;display:block;touch-action:none;cursor:crosshair}
+.mount-stage .fine{margin:6px 12px;font-size:12px;color:#5b6f69}
+.mount-audit{display:flex;flex-direction:column;gap:6px}
+.mount-audit-item{margin:0;padding:7px 9px;border-radius:7px;font-size:12px;line-height:1.35;background:#eef8f2;color:#1f5b46}
+.mount-audit-item.warning{background:#fdf4e2;color:#7a4b12}
+.mount-audit-item.critical{background:#fbe9e6;color:#8a2719}
+.mount-audit-item.ok{background:#eaf6ee;color:#20583c}
+@media (max-width:1100px){.mount-body{grid-template-columns:210px 1fr}.mount-props{display:none}}
+
+.sel-dialog{width:min(1300px,96vw);border:none;border-radius:14px;padding:16px 18px;box-shadow:0 24px 60px rgba(0,0,0,.3)}
+.sel-dialog::backdrop{background:rgba(16,28,26,.5)}
+.sel-full-head{display:flex;justify-content:space-between;align-items:center;gap:12px}
+.sel-full-head h2{margin:0;font-size:20px}
+.sel-toggles{display:flex;flex-wrap:wrap;gap:12px;margin:10px 0}
+.sel-full-body svg{width:100%;height:auto}
