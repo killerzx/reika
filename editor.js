@@ -1420,7 +1420,7 @@ const RailEditor = (() => {
         if(result.actions.length){
           commit(()=>result.board,'Проверка схемы: '+result.actions.join(' '));
         } else {
-          status(result.fixed?'Наложений нет. '+result.report.text:'Остались замечания: '
+          status(result.fixed?'Критичных наложений нет. Предупреждений: '+result.report.counts.warning+'. '+result.report.text:'Остались замечания: '
             +result.report.issues.filter(item=>item.level==='critical').slice(0,3).map(item=>item.text).join('; '));
         }
       }catch(error){ status(error.message); }

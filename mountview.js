@@ -831,12 +831,15 @@ const StudioMountView = (() => {
       try {
         const result = OV.solve(boardOf());
         overlapReport = result.report;
+        const warnings = result.report.counts.warning;
         if (result.fixed && result.board !== boardOf()) {
           applyBoard(result.board);
-          message = result.actions.join(' ') || 'Наложений не найдено.';
+          message = (result.actions.join(' ') || 'Критичных наложений нет.') +
+            (warnings ? ' Предупреждений: ' + warnings + ' — см. диагностику.' : '');
         } else {
-          message = result.fixed ? 'Наложений не найдено.' :
-            'Автоматически устранено не всё: ' + result.report.issues.filter(item => item.level === 'critical')
+          message = result.fixed
+            ? 'Критичных наложений нет.' + (warnings ? ' Предупреждений: ' + warnings + ' — см. диагностику.' : '')
+            : 'Автоматически устранено не всё: ' + result.report.issues.filter(item => item.level === 'critical')
               .slice(0, 3).map(item => item.text).join('; ');
         }
         render();
