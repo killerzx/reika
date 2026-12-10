@@ -76,8 +76,8 @@ const StudioHardware = (() => {
     const preset = types[type];
     const rotation = rotations.includes(raw.rotation) ? raw.rotation : 0;
     const turned = rotation === 90 || rotation === 270;
-    const width = clamp(round(raw.w) || (turned ? preset.h : preset.w), 5, 3000);
-    const height = clamp(round(raw.h) || (turned ? preset.w : preset.h), 5, 3000);
+    const width = clamp(round(raw.w) || (turned ? preset.h : preset.w), 1, 3000);
+    const height = clamp(round(raw.h) || (turned ? preset.w : preset.h), 1, 3000);
     return {
       id: typeof raw.id === 'string' && raw.id.trim() ? raw.id.trim().slice(0, 40) : 'm-' + (index + 1),
       type, x: clamp(round(raw.x), 0, 5000), y: clamp(round(raw.y), 0, 5000),

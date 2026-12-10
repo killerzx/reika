@@ -418,6 +418,19 @@ const StudioMountView = (() => {
           'data-mv-hit':item.id}));
         if (w > 26) group.append(node('text', {x:60 + item.x + 3, y:60 + item.y + 12, 'font-size':10,
           fill:'#24343a', 'pointer-events':'none'}, (item.label || spec.name).slice(0, 26)));
+        // Винтовая шина: каждый контакт виден и пронумерован.
+        if (spec.contacts) {
+          const count = spec.contacts, pitch = (w - 8) / Math.max(1, count - 1);
+          for (let index = 0; index < count; index++) {
+            const x = 60 + item.x + 4 + index * pitch;
+            stage.append(node('line', {x1:x, y1:60 + item.y + 1, x2:x, y2:60 + item.y + h - 1,
+              stroke:'#7a5a2e', 'stroke-width':.6, 'pointer-events':'none'}));
+            stage.append(node('circle', {cx:x, cy:60 + item.y + h / 2, r:1.8, fill:'#5a4320',
+              'pointer-events':'none'}));
+            if (pitch >= 6) stage.append(node('text', {x:x, y:60 + item.y - 2, 'font-size':6, fill:'#5a4320',
+              'text-anchor':'middle', 'pointer-events':'none'}, String(index + 1)));
+          }
+        }
         group.append(node('title', {}, spec.name + ' ' + item.w + '×' + item.h + '×' + spec.d + ' мм'));
         stage.append(group);
       });
@@ -575,7 +588,9 @@ const StudioMountView = (() => {
         const terminals = chosen.length > 1 && chosen.every(device => M.catalog.devices[device.part]?.kind === 'terminal');
         holder.innerHTML = `<h3>Выбрано аппаратов: ${multi.size}</h3>
           <p class="fine">Выравнивание по краям группы.</p>
-          ${terminals ? '<div class="group"><button type="button" data-mv-act="bridge">Установить перемычку</button></div><p class="fine">Клеммники одной серии и фазы получат общую перемычку.</p>' : ''}
+          ${terminals ? '<div class="group"><button type="button" data-mv-act="bridge">Установить перемычку</button>' +
+            '<button type="button" data-mv-act="accessories">Заглушки и фиксаторы</button></div>' +
+            '<p class="fine">Клеммники одной серии и фазы получат общую перемычку. Заглушки ставятся по краям колодки.</p>' : ''}
           <div class="group align-grid">
             <button type="button" data-mv-align="left">Влево</button><button type="button" data-mv-align="centerX">По центру</button><button type="button" data-mv-align="right">Вправо</button>
             <button type="button" data-mv-align="top">Вверх</button><button type="button" data-mv-align="centerY">По середине</button><button type="button" data-mv-align="bottom">Вниз</button>
@@ -1191,6 +1206,20 @@ const StudioMountView = (() => {
             if (!bound) throw Error('В щите нет DIN-рейки.');
             applyProject(M.placeDevice(project, boardId, device.id, {x:bound.x, y:bound.y}), 'Аппарат на DIN-рейке.');
           }
+        } else if (action === 'accessories') {
+          const chosen = (boardOf().devices || []).filter(device => multi.has(device.id));
+          const rects = chosen.map(device => deviceRect(device));
+          if (!rects.length) return;
+          const left = Math.min(...rects.map(rect => rect.x));
+          const right = Math.max(...rects.map(rect => rect.x + rect.w));
+          const top = Math.min(...rects.map(rect => rect.y));
+          const sku = chosen[0] ? (M.catalog.devices[chosen[0].part]?.sku || '') : '';
+          const plate = /NSYTRV2/.test(sku) ? 'trEndPlate22' : 'trEndPlate42';
+          let next = project;
+          next = M.addMounting(next, boardId, plate, {x:Math.max(0, left - 3), y:top, label:'Заглушка ' + sku, w:2.2, h:48});
+          next = M.addMounting(next, boardId, plate, {x:right + 1, y:top, label:'Заглушка ' + sku, w:2.2, h:48});
+          next = M.addMounting(next, boardId, 'trStopClip', {x:Math.max(0, left - 10), y:top, label:'Фиксатор рейки', w:5.2, h:48});
+          applyProject(next, 'Добавлены заглушки и фиксатор рейки.');
         } else if (action === 'bridge') {
           const ids = [...multi];
           try { applyProject(M.addBridge(project, boardId, ids, {poles:ids.length}),
