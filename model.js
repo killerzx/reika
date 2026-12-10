@@ -188,6 +188,69 @@ const H = typeof module === 'undefined' ? StudioHardware : require('./hardware.j
     });
   }
 
+  // Положение подписей проводников на схеме: ручной сдвиг и замок.
+  // Неизвестные ID отбрасываются, координаты ограничены разумными пределами.
+  function wireLabelsOf(raw, links) {
+    if (raw === undefined || raw === null) return undefined;
+    if (typeof raw !== 'object' || Array.isArray(raw)) throw Error('Подписи проводников указаны неверно.');
+    const ids = new Set((links || []).map(link => link.id));
+    const out = {};
+    for (const [id, item] of Object.entries(raw)) {
+      if (!ids.has(id) || !item || typeof item !== 'object' || Array.isArray(item)) continue;
+      const dx = Number(item.dx), dy = Number(item.dy);
+      out[id] = {
+        dx:Number.isFinite(dx) ? Math.max(-500, Math.min(500, Math.round(dx))) : 0,
+        dy:Number.isFinite(dy) ? Math.max(-500, Math.min(500, Math.round(dy))) : 0,
+        locked:item.locked === true,
+      };
+    }
+    return Object.keys(out).length ? out : undefined;
+  }
+
+  // Перемычки между клеммниками: электрическое объединение контактов.
+  // Допускаются только клеммники одной серии, ряда и фазы.
+  function bridgesOf(raw, devices) {
+    if (raw === undefined || raw === null) return undefined;
+    if (!Array.isArray(raw) || raw.length > 200) throw Error('Перемычки указаны неверно.');
+    const byId = new Map(devices.map(device => [device.id, device]));
+    const ids = new Set();
+    const out = [];
+    for (const item of raw) {
+      if (!item || !text(item.id,40) || ids.has(item.id)) throw Error('Проверьте ID перемычки.');
+      ids.add(item.id);
+      if (!Array.isArray(item.devices) || item.devices.length < 2 || item.devices.length > 24) {
+        throw Error('Перемычка соединяет от 2 до 24 клеммников.');
+      }
+      const parts = item.devices.map(id => byId.get(id));
+      if (parts.some(part => !part || catalog.devices[part.part]?.kind !== 'terminal')) {
+        throw Error('Перемычка ставится только на клеммники.');
+      }
+      const series = new Set(parts.map(part => String(catalog.devices[part.part].sku || '').replace(/(PE|BL|RD|GN|AR)$/,'')));
+      if (series.size > 1) throw Error('Перемычка: клеммники разных серий.');
+      const phases = new Set(parts.map(part => part.phase || ''));
+      if (phases.size > 1 || (phases.size === 1 && /^(L1|L2|L3|N|PE)/.test([...phases][0] || '') && parts.length > 1 &&
+          parts.some(part => (part.phase || '') !== parts[0].phase))) {
+        throw Error('Перемычка: нельзя объединять разные фазы или N и PE.');
+      }
+      out.push({id:item.id, devices:parts.map(part => part.id),
+        poles:Math.min(24, Math.max(2, Number(item.poles) || parts.length)),
+        level:[1,2,3].includes(Number(item.level)) ? Number(item.level) : 1,
+        sku:text(item.sku,40) ? item.sku.trim() : ''});
+    }
+    return out.length ? out : undefined;
+  }
+
+  // Технологический запас провода и длина разделки: настройки щита.
+  function wireOptionsOf(raw) {
+    if (raw === undefined || raw === null) return undefined;
+    if (typeof raw !== 'object' || Array.isArray(raw)) throw Error('Настройки запаса провода указаны неверно.');
+    const number = (value, min, max, fallback) => {
+      const parsed = Number(value);
+      return Number.isFinite(parsed) ? Math.max(min, Math.min(max, Math.round(parsed))) : fallback;
+    };
+    return {marginPercent:number(raw.marginPercent, 0, 50, 10), reserveMm:number(raw.reserveMm, 0, 2000, 150)};
+  }
+
   // --- Один щит ----------------------------------------------------------
   // Нормализация одного щита. Проект из нескольких щитов собирает validate().
   function normalizeBoard(input) {
@@ -195,10 +258,12 @@ const H = typeof module === 'undefined' ? StudioHardware : require('./hardware.j
     let project = input;
     if (input.version === 1) {
       if (!Array.isArray(input.devices)) throw Error('Некорректный список аппаратов.');
-      project = {...input,version:2,enclosure:null,links:[],devices:input.devices.map((d,i) => ({...d,part:d?.kind,tag:'Q'+(i+1)}))};
+      project = {...input,version:2,enclosure:null,links:[],devices:input.devices.map((d,i) => ({...d,part:d?.kind,tag:'QF'+(i+1)}))};
     }
     if (!text(project.title,80)) throw Error('Укажите название проекта до 80 символов.');
     const rows = rowsOf(project), devices = devicesOf(project.devices,rows), links = linksOf(project.links,devices);
+    const wireLabels = wireLabelsOf(project.wireLabels, links);
+    const wireOptions = wireOptionsOf(project.wireOptions);
     let supply;
     if (project.supply !== undefined && project.supply !== null && project.supply !== '') {
       if (typeof project.supply !== 'number' || !Object.hasOwn(supplyAlias, String(project.supply))) {
@@ -225,11 +290,13 @@ const H = typeof module === 'undefined' ? StudioHardware : require('./hardware.j
       : {x:40,y:40};
     const mountings = (Array.isArray(project.mountings) ? project.mountings : []).slice(0, 200)
       .map((item, index) => H.normalizeMounting(item, index));
+    const bridges = bridgesOf(project.bridges, devices);
     const boardCase = H.normalizeCase(project.case);
     const sheet = sheetInfo(project.sheet);
     const normalized = {version:2,id,designation,location,position,kind,...(supply===undefined?{}:{supply}),
       title:project.title.trim(),enclosure:project.enclosure,rows,devices,links,
-      ...(mountings.length?{mountings}:{}),...(boardCase?{case:boardCase}:{}),
+      ...(wireLabels?{wireLabels}:{}),...(wireOptions?{wireOptions}:{}),
+      ...(mountings.length?{mountings}:{}),...(bridges?{bridges}:{}),...(boardCase?{case:boardCase}:{}),
       ...(sheet?{sheet}:{})};
     const inlets = supply === undefined ? undefined : inletsOf(project, normalized, rows, devices);
     const inlet = inlets ? inlets[0] : undefined;
@@ -239,7 +306,7 @@ const H = typeof module === 'undefined' ? StudioHardware : require('./hardware.j
 
   // --- Проект из нескольких щитов --------------------------------------
   const boardFields = Object.freeze(['version','id','designation','location','position','supply','title',
-    'enclosure','rows','devices','links','lines','diagram','inlets','inlet','kind','mountings','case','sheet']);
+    'enclosure','rows','devices','links','lines','diagram','inlets','inlet','kind','mountings','case','sheet','wireLabels','wireOptions','bridges']);
   // Лист схемы: формат, ориентация, масштаб и поля основной надписи.
   function sheetInfo(raw) {
     if (raw === undefined || raw === null) return null;
@@ -645,6 +712,18 @@ const H = typeof module === 'undefined' ? StudioHardware : require('./hardware.j
         connection.section = entry.section;
       }
       if (entry.calcMode === 'manual' || entry.calcMode === 'auto') connection.calcMode = entry.calcMode;
+      if (entry.mark !== undefined) {
+        if (!text(entry.mark,40)) throw Error('Марка проводника ввода — до 40 символов.');
+        connection.mark = entry.mark.trim();
+      }
+      if (entry.material !== undefined) {
+        if (!own(wireMaterials, entry.material)) throw Error('Материал жилы ввода: медь или алюминий.');
+        connection.material = entry.material;
+      }
+      if (entry.color !== undefined) {
+        if (!own(wireColors, entry.color)) throw Error('Неизвестный цвет жилы ввода.');
+        connection.color = entry.color;
+      }
       connections.push(connection);
     }
     const order = [...required];
@@ -793,7 +872,8 @@ const H = typeof module === 'undefined' ? StudioHardware : require('./hardware.j
       }
     }
     if (!target) throw Error('Нет свободного места нужной ширины.');
-    return validate({...p,devices:[...p.devices,{...target,id,part,tag:numberTag('Q',p.devices),label:name.slice(0,80)}]});
+    const prefix = catalog.devices[part].prefix || 'Q';
+    return validate({...p,devices:[...p.devices,{...target,id,part,tag:numberTag(prefix,p.devices),label:name.slice(0,80)}]});
   }
 
   function editDevice(p,id,patch) {
@@ -1177,6 +1257,69 @@ const H = typeof module === 'undefined' ? StudioHardware : require('./hardware.j
     });
   }
 
+  // Сдвиг подписи проводника на схеме. locked запрещает автоматический сдвиг.
+  function moveWireLabel(p, boardId, linkId, patch = {}) {
+    return withBoard(p, boardId, board => {
+      if (!(board.links || []).some(link => link.id === linkId)) throw Error('Провод не найден.');
+      const labels = {...(board.wireLabels || {})};
+      const current = labels[linkId] || {dx:0, dy:0, locked:false};
+      labels[linkId] = {
+        dx:Number.isFinite(Number(patch.dx)) ? Math.round(Number(patch.dx)) : current.dx,
+        dy:Number.isFinite(Number(patch.dy)) ? Math.round(Number(patch.dy)) : current.dy,
+        locked:patch.locked === undefined ? current.locked === true : patch.locked === true,
+      };
+      return {...board, wireLabels:labels};
+    });
+  }
+
+  function resetWireLabel(p, boardId, linkId) {
+    return withBoard(p, boardId, board => {
+      const labels = {...(board.wireLabels || {})};
+      if (linkId) delete labels[linkId]; else for (const key of Object.keys(labels)) delete labels[key];
+      return {...board, ...(Object.keys(labels).length ? {wireLabels:labels} : {wireLabels:undefined})};
+    });
+  }
+
+  // Винтовые шины N и PE по умолчанию: N сверху, PE снизу корпуса.
+  function ensureBusbars(p, boardId) {
+    return withBoard(p, boardId, board => {
+      const mountings = board.mountings || [];
+      const hasN = mountings.some(item => /^busN/.test(item.type) || /^Шина N/.test(item.label || ''));
+      const hasPE = mountings.some(item => /^busPE/.test(item.type) || /^Шина PE/.test(item.label || ''));
+      if (hasN && hasPE) return board;
+      const box = board.case || {width:600, height:800};
+      const width = Math.min(180, Math.max(45, box.width - 80));
+      const add = (type, x, y, label) => ({id:'bus-' + type + '-' + Math.random().toString(36).slice(2, 6),
+        type, x, y, w:width, h:12, rotation:0, label});
+      const next = [...mountings];
+      if (!hasN) next.push(add('busN10', 40, 16, 'Шина N'));
+      if (!hasPE) next.push(add('busPE10', 40, Math.max(16, box.height - 30), 'Шина PE'));
+      return {...board, mountings:next};
+    });
+  }
+
+  function addBridge(p, boardId, ids, options = {}) {
+    if (!Array.isArray(ids) || ids.length < 2) throw Error('Выберите два или больше клеммников.');
+    return withBoard(p, boardId, board => {
+      const list = (board.devices || []).filter(device => ids.includes(device.id));
+      if (list.length !== ids.length) throw Error('Клеммник не найден.');
+      if (list.some(device => catalog.devices[device.part]?.kind !== 'terminal')) throw Error('Перемычка ставится только на клеммники.');
+      if (new Set(list.map(device => device.row)).size > 1) throw Error('Клеммники перемычки должны стоять на одном ряду.');
+      const phases = new Set(list.map(device => device.phase || ''));
+      if (phases.size > 1) throw Error('Нельзя объединять клеммники разных фаз.');
+      const bridge = {id:'br-' + Date.now().toString(36), devices:list.map(device => device.id),
+        poles:Math.min(24, Math.max(2, Number(options.poles) || list.length)),
+        level:[1,2,3].includes(Number(options.level)) ? Number(options.level) : 1,
+        sku:String(options.sku || '').slice(0, 40)};
+      return {...board, bridges:[...(board.bridges || []), bridge]};
+    });
+  }
+
+  function removeBridge(p, boardId, id) {
+    return withBoard(p, boardId, board => ({...board,
+      ...(board.bridges?.length ? {bridges:board.bridges.filter(item => item.id !== id)} : {})}));
+  }
+
   function clearWireRoutes(p, boardId) {
     return withBoard(p, boardId, board => ({...board,
       links:(board.links || []).map(link => {
@@ -1188,7 +1331,8 @@ const H = typeof module === 'undefined' ? StudioHardware : require('./hardware.j
 
   return {catalog,geometry,wireColors,phases,supplyNames,empty,validate,add,move,editDevice,remove,connect,disconnect,renameLink,editLink,bom,
     addMounting,editMounting,removeMounting,moveMounting,fixMountings,setCase,hardware:H,
-    placeDevice,alignDevices,setWireRoute,clearWireRoutes,
+    placeDevice,alignDevices,setWireRoute,clearWireRoutes,moveWireLabel,resetWireLabel,
+    ensureBusbars,addBridge,removeBridge,
     diagram,history,record,undo,redo,zoom,snap,railTarget,csvCell,demo,demos,terminals,terminalRows,setTerminal,
     phaseSummary,phaseWarnings,diagramPositions,inletCores,inletTarget,inletChecks,inletSides,earthing,coreColors,cableMarks,duplicateDevice,sourceOf,
     allBoards,boardOf,switchBoard,editBoard,addBoard,duplicateBoard,removeBoard,moveBoard,

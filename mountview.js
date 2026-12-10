@@ -37,6 +37,8 @@ const StudioMountView = (() => {
     let selected = null;              // {kind, id}
     let multi = new Set();
     let grid = 5, snapRail = true, heat = false, full = false;
+    let mode = 'technical';
+    let historyStack = [], futureStack = [], rubber = null, menu = null;
     let tab = 'catalog';
     let caseKey = '';
     let manual = null;               // {linkId, points}
@@ -57,6 +59,8 @@ const StudioMountView = (() => {
             <button type="button" data-mv-lock>Зафиксировать маршрут</button>
             <button type="button" data-mv-fix>Исправить план</button>
             <button type="button" data-mv-overlap>Наложения схемы</button>
+            <button type="button" data-mv-undo title="Отменить (Ctrl+Z)">↶</button>
+            <button type="button" data-mv-redo title="Повторить (Ctrl+Shift+Z)">↷</button>
             <button type="button" data-mv-full>Полный экран</button>
             <button type="button" data-mv-close>Закрыть</button>
           </div>
@@ -100,14 +104,25 @@ const StudioMountView = (() => {
           </aside>
           <section class="unified-stage">
             <div class="stage-tools group">
+              <label>Вид<select data-mv-mode>
+                <option value="technical">Техническая компоновка</option>
+                <option value="realistic">Лицевые панели</option>
+                <option value="devices">Только аппараты</option>
+                <option value="mounts">Только монтаж</option>
+                <option value="wires">Только проводники</option>
+                <option value="circuit">Выбранная цепь</option>
+                <option value="heat">Карта нагрева</option>
+              </select></label>
               <label>Сетка<select data-mv-grid><option value="1">1 мм</option><option value="5" selected>5 мм</option><option value="10">10 мм</option></select></label>
               <label class="mount-check"><input type="checkbox" data-mv-snap checked> К рейке</label>
               <label class="mount-check"><input type="checkbox" data-mv-heat> Карта нагрева</label>
               <button type="button" data-mv-zoom-out>−</button><button type="button" data-mv-zoom-in>+</button>
               <button type="button" data-mv-fit>Вписать</button>
+              <label class="short">Запас, %<input type="number" data-mv-margin min="0" max="50" step="1"></label>
+              <label class="short">Разделка, мм<input type="number" data-mv-reserve min="0" max="2000" step="10"></label>
             </div>
             <div class="stage-scroll"><svg data-mv-svg role="img" aria-label="План щита в миллиметрах"></svg></div>
-            <p class="fine" data-mv-hint>Перетащите аппарат или элемент. Shift — выбор нескольких, рамкой не выделяется.</p>
+            <p class="fine" data-mv-hint>Перетащите аппарат. Alt — без привязки к рейке. Рамка — групповой выбор. ПКМ — меню. R — поворот, Ctrl+Z — отмена.</p>
             <p class="mount-message" data-mv-message></p>
           </section>
           <aside class="unified-right" data-mv-right><div data-mv-props></div></aside>
@@ -131,13 +146,38 @@ const StudioMountView = (() => {
       render();
     }
     function applyProject(next, note) {
-      project = M.validate(next);
+      const target = M.validate(next);
+      if (JSON.stringify(target) !== JSON.stringify(project)) {
+        historyStack.push(project);
+        if (historyStack.length > 40) historyStack.shift();
+        futureStack = [];
+      }
+      project = target;
       if (note) message = note;
       if (!M.boardOf(project, boardId)) boardId = project.id;
       if (options.onChange) options.onChange(project);
       render();
     }
     function fail(error) { message = error.message; render(); }
+
+    function undo() {
+      if (!historyStack.length) { message = 'Отменять нечего.'; return render(); }
+      futureStack.push(project);
+      project = historyStack.pop();
+      selected = null; multi.clear(); overlapReport = null;
+      message = 'Действие отменено.';
+      if (options.onChange) options.onChange(project);
+      render();
+    }
+    function redo() {
+      if (!futureStack.length) { message = 'Повторять нечего.'; return render(); }
+      historyStack.push(project);
+      project = futureStack.pop();
+      selected = null; multi.clear(); overlapReport = null;
+      message = 'Действие повторено.';
+      if (options.onChange) options.onChange(project);
+      render();
+    }
 
     function refreshRoute() {
       const board = boardOf();
@@ -286,6 +326,26 @@ const StudioMountView = (() => {
       return P.ofBoard(boardOf(), device, spec);
     }
 
+    // Цепь выбранного провода: связанные аппараты и проводники для режима «Выбранная цепь».
+    function circuitOf(board) {
+      if (mode !== 'circuit' || selected?.kind !== 'wire') return null;
+      const links = board.links || [];
+      const start = links.find(link => link.id === selected.id);
+      if (!start) return null;
+      const ids = new Set([start.id]), devices = new Set([start.a.device, start.b.device]);
+      let grew = true;
+      while (grew) {
+        grew = false;
+        for (const link of links) {
+          if (ids.has(link.id)) continue;
+          if (devices.has(link.a.device) || devices.has(link.b.device)) {
+            ids.add(link.id); devices.add(link.a.device); devices.add(link.b.device); grew = true;
+          }
+        }
+      }
+      return {links:ids, devices};
+    }
+
     function render() {
       if (!M.boardOf(project, boardId)) boardId = project.id;
       const board = boardOf(), box = caseOf(board);
@@ -293,6 +353,12 @@ const StudioMountView = (() => {
       const devices = (board.devices || []).map(device => ({device, rect:deviceRect(device)}));
       const mounts = board.mountings || [];
       const ducts = routes.ducts || [];
+      const realistic = mode === 'realistic';
+      const showDevices = mode !== 'mounts';
+      const showMounts = mode !== 'devices' && mode !== 'wires' && mode !== 'circuit';
+      const showWires = mode !== 'devices' && mode !== 'mounts';
+      const circuit = circuitOf(board);
+      const heatMode = mode === 'heat' || heat;
 
       q('title').textContent = board.designation + ' · ' + board.title + ' · ' +
         box.width + '×' + box.height + '×' + box.depth + ' мм';
@@ -323,17 +389,23 @@ const StudioMountView = (() => {
         stage.append(node('text', {x:40, y:64 + y, 'font-size':12, 'text-anchor':'end', fill:'#5c6b68'}, String(y)));
       }
 
-      const heatData = heat ? TH.analyze(project) : null;
+      const heatData = heatMode ? TH.analyze(project) : null;
       const heatBoard = heatData ? heatData.boards.find(item => item.board.id === board.id) : null;
 
-      // Кабельные каналы подсвечены: видно, где идёт автоматическая трасса.
-      for (const duct of ducts) {
+      // Кабельные каналы: открытая крышка — голубая трасса, закрытая — серый короб.
+      if (showMounts || mode === 'technical') for (const duct of ducts) {
+        const mount = mounts.find(item => item.id === duct.id);
+        const open = mount?.coverOpen === true;
         stage.append(node('rect', {x:60 + duct.x, y:60 + duct.y, width:duct.w, height:duct.h,
-          fill:'#cfe3f0', 'fill-opacity':.55, stroke:'#7fa6c1', 'stroke-dasharray':'4 3'}));
+          fill:open ? '#cfe3f0' : '#b7c4cb', 'fill-opacity':open ? .55 : .9,
+          stroke:'#7fa6c1', 'stroke-dasharray':open ? '4 3' : undefined,
+          'data-mv-duct':duct.id, 'pointer-events':'all'}));
+        if (!open) stage.append(node('text', {x:60 + duct.x + 4, y:60 + duct.y + 11, 'font-size':8,
+          fill:'#3d5560', 'pointer-events':'none'}, 'крышка'));
       }
 
       // Монтажные элементы.
-      mounts.forEach(item => {
+      if (showMounts) mounts.forEach(item => {
         const spec = H.types[item.type];
         const turned = item.rotation === 90 || item.rotation === 270;
         const w = turned ? item.h : item.w, h = turned ? item.w : item.h;
@@ -351,14 +423,15 @@ const StudioMountView = (() => {
       });
 
       // Аппараты с физическими размерами.
-      for (const entry of devices) {
+      if (showDevices) for (const entry of devices) {
         const {device, rect} = entry;
         const spec = M.catalog.devices[device.part] || {width:1};
+        const inCircuit = !circuit || circuit.devices.has(device.id);
         const selectedNow = (selected && selected.kind === 'device' && selected.id === device.id) ||
           multi.has(device.id);
         const row = device.row || 0;
         const rowHeat = heatBoard ? Math.max(...(heatBoard.grid[row] || [heatBoard.ambient])) : null;
-        const fill = heat && rowHeat ? TH.colour(rowHeat, heatBoard.ambient) : '#eef2f1';
+        const fill = heatMode && rowHeat ? TH.colour(rowHeat, heatBoard.ambient) : (realistic ? '#f3f1ea' : '#eef2f1');
         const group = node('g', {'data-mv-device':device.id, tabindex:'0', role:'button',
           'aria-label':device.tag + ' ' + spec.name});
         group.append(node('rect', {x:60 + rect.x, y:60 + rect.y, width:rect.w, height:rect.h,
@@ -368,8 +441,23 @@ const StudioMountView = (() => {
           fill:'#22343a', 'pointer-events':'none'}, device.tag));
         if (rect.w >= 34) group.append(node('text', {x:60 + rect.x + 2, y:60 + rect.y + 25,
           'font-size':9, fill:'#5c6b68', 'pointer-events':'none'}, spec.sku || (spec.width + 'М')));
-        if (heat && rowHeat) group.append(node('text', {x:60 + rect.x + 2, y:60 + rect.y + rect.h - 4,
+        // Лицевая панель: корпус, бренд, рычаг и винты клемм. Это схема, не паспортное фото.
+        if (realistic) {
+          group.append(node('rect', {x:60 + rect.x + 2, y:60 + rect.y + 2, width:Math.max(1, rect.w - 4),
+            height:Math.max(1, rect.h - 4), rx:2, fill:'#fbfaf6', stroke:'#b9b6a9', 'stroke-width':.6}));
+          group.append(node('text', {x:60 + rect.x + 4, y:60 + rect.y + rect.h - 6, 'font-size':6,
+            fill:'#8a8578', 'pointer-events':'none'}, (spec.brand || '').slice(0, 14)));
+          const leverW = Math.max(6, Math.min(14, rect.w / 3));
+          group.append(node('rect', {x:60 + rect.x + (rect.w - leverW) / 2, y:60 + rect.y + 20,
+            width:leverW, height:Math.max(8, rect.h * .32), rx:1.5,
+            fill:spec.kind === 'rcd' ? '#cfdae6' : '#3c4a52', stroke:'#22282b', 'stroke-width':.5}));
+          if (spec.pins) for (const terminal of P.terminals(device, spec))
+            group.append(node('circle', {cx:60 + terminal.x, cy:60 + terminal.y + (terminal.side === 'top' ? 2 : -2),
+              r:1.4, fill:'#8f9187', 'pointer-events':'none'}));
+        }
+        if (heatMode && rowHeat) group.append(node('text', {x:60 + rect.x + 2, y:60 + rect.y + rect.h - 4,
           'font-size':9, fill:'#5c3a1c', 'pointer-events':'none'}, rowHeat.toFixed(0) + ' °C'));
+        if (!inCircuit) group.setAttribute('opacity', '.25');
         group.append(node('title', {}, device.tag + ' · ' + spec.name + ' · ' +
           rect.w + '×' + rect.h + '×' + rect.d + ' мм'));
         stage.append(group);
@@ -381,11 +469,25 @@ const StudioMountView = (() => {
         }
       }
 
+      // Перемычки между клеммниками: планка на месте установки.
+      for (const bridge of board.bridges || []) {
+        const rects = bridge.devices.map(id => devices.find(entry => entry.device.id === id)?.rect).filter(Boolean);
+        if (rects.length < 2) continue;
+        const left = Math.min(...rects.map(rect => rect.x)), right = Math.max(...rects.map(rect => rect.x + rect.w));
+        const top = Math.min(...rects.map(rect => rect.y)) + 24 + (bridge.level - 1) * 10;
+        stage.append(node('rect', {x:60 + left, y:60 + top, width:right - left, height:5, rx:1.5,
+          fill:'#b2541c', 'fill-opacity':.85, stroke:'#7a3810', 'stroke-width':.6,
+          'data-mv-bridge':bridge.id}));
+        stage.append(node('text', {x:60 + left + 2, y:60 + top - 2, 'font-size':7, fill:'#7a3810',
+          'pointer-events':'none'}, bridge.sku || ('перемычка ' + bridge.devices.length + ' конт.')));
+      }
+
       // Проводники по построенным трассам; длина с запасом.
       const routeById = new Map((routes.routes || []).map(route => [route.link.id, route]));
-      for (const link of board.links || []) {
+      if (showWires) for (const link of board.links || []) {
         const route = routeById.get(link.id);
         if (!route) continue;
+        const inCircuit = !circuit || circuit.links.has(link.id);
         const selectedNow = selected && selected.kind === 'wire' && selected.id === link.id;
         const points = route.points.map(point => (60 + point.x) + ',' + (60 + point.y)).join(' ');
         const poly = node('polyline', {points, fill:'none',
@@ -393,6 +495,7 @@ const StudioMountView = (() => {
           'stroke-width':selectedNow ? 3 : Math.max(1, Math.min(3, (Number(link.section) || 1.5) / 2)),
           'stroke-opacity':.9, 'stroke-linejoin':'round', 'data-mv-wire':link.id,
           'pointer-events':'stroke'});
+        if (!inCircuit) poly.setAttribute('stroke-opacity', '.12');
         stage.append(poly);
         const anchor = route.points[0];
         const label = [link.tag, link.section ? link.section + ' мм²' : '', link.phase || '',
@@ -415,8 +518,10 @@ const StudioMountView = (() => {
       // Диагностика.
       const audit = P.audit(board).map(item => ({level:item.level, text:item.text}));
       for (const duct of routes.fill || []) {
-        if (duct.percent >= 40) audit.push({level:duct.percent >= 60 ? 'critical' : 'warning',
-          text:'Канал «' + duct.name + '»: заполнение ' + duct.percent + ' % (' + duct.used + ' из ' + duct.capacity + ')'});
+        if (duct.percent >= 55) audit.push({level:duct.percent >= 85 ? 'critical' : 'warning',
+          text:'Канал «' + duct.name + '»: заполнение ' + duct.percent + ' % площади (' +
+            duct.areaUsed + ' из ' + duct.areaTotal + ' мм², проводов ' + duct.used + ')' +
+            (duct.impossible ? '. Прокладка невозможна: канал переполнен' : '')});
         if (duct.power && duct.control) audit.push({level:'warning',
           text:'Канал «' + duct.name + '»: вместе силовые и управляющие цепи (' + duct.power + '/' + duct.control + ')'});
       }
@@ -442,6 +547,8 @@ const StudioMountView = (() => {
         ? 'Ручная прокладка: щёлкайте по плану, чтобы добавить точку. Кнопка «Зафиксировать маршрут» или Enter завершает.'
         : 'Перетащите аппарат или элемент. Shift — несколько аппаратов. Провод выбирается щелчком.';
 
+      q('margin').value = (board.wireOptions?.marginPercent ?? 10);
+      q('reserve').value = (board.wireOptions?.reserveMm ?? 150);
       const caseForm = q('case').elements;
       caseForm.width.value = box.width; caseForm.height.value = box.height; caseForm.depth.value = box.depth;
       caseForm.ip.value = box.ip; caseForm.material.value = box.material;
@@ -464,8 +571,11 @@ const StudioMountView = (() => {
       const board = boardOf();
       const routeById = new Map((routes.routes || []).map(route => [route.link.id, route]));
       if (multi.size > 1) {
+        const chosen = (boardOf().devices || []).filter(device => multi.has(device.id));
+        const terminals = chosen.length > 1 && chosen.every(device => M.catalog.devices[device.part]?.kind === 'terminal');
         holder.innerHTML = `<h3>Выбрано аппаратов: ${multi.size}</h3>
           <p class="fine">Выравнивание по краям группы.</p>
+          ${terminals ? '<div class="group"><button type="button" data-mv-act="bridge">Установить перемычку</button></div><p class="fine">Клеммники одной серии и фазы получат общую перемычку.</p>' : ''}
           <div class="group align-grid">
             <button type="button" data-mv-align="left">Влево</button><button type="button" data-mv-align="centerX">По центру</button><button type="button" data-mv-align="right">Вправо</button>
             <button type="button" data-mv-align="top">Вверх</button><button type="button" data-mv-align="centerY">По середине</button><button type="button" data-mv-align="bottom">Вниз</button>
@@ -499,6 +609,7 @@ const StudioMountView = (() => {
             <button>Применить</button>
           </form>
           <div class="group"><button type="button" data-mv-act="rail">На DIN-рейку</button>
+            <button type="button" data-mv-act="rotate-device">Повернуть на 90°</button>
             <button type="button" data-mv-act="dup">Дублировать</button>
             <button type="button" data-mv-act="del">Удалить</button></div>
           <h3>Инженерные данные</h3>
@@ -544,6 +655,7 @@ const StudioMountView = (() => {
             <div class="pair"><label>Ширина<input name="w" type="number" value="${item.w}"></label>
               <label>Высота<input name="h" type="number" value="${item.h}"></label></div>
             <label>Поворот<select name="rotation"><option value="0">0°</option><option value="90">90°</option><option value="180">180°</option><option value="270">270°</option></select></label>
+            ${H.types[item.type].category === 'Каналы' ? `<label class="mount-check"><input type="checkbox" name="cover"${item.coverOpen ? ' checked' : ''}> Крышка открыта</label>` : ''}
             <button>Применить</button></form>
           <div class="group"><button type="button" data-mv-act="rotate">Повернуть</button>
           <button type="button" data-mv-act="del">Удалить</button></div>`;
@@ -552,9 +664,11 @@ const StudioMountView = (() => {
           event.preventDefault();
           const form = event.currentTarget.elements;
           try {
+            const cover = form.namedItem('cover');
             applyProject(M.editMounting(project, boardId, item.id, {label:form.label.value,
               x:Number(form.x.value), y:Number(form.y.value), w:Number(form.w.value),
-              h:Number(form.h.value), rotation:Number(form.rotation.value)}), 'Элемент обновлён.');
+              h:Number(form.h.value), rotation:Number(form.rotation.value),
+              ...(cover ? {coverOpen:cover.checked} : {})}), 'Элемент обновлён.');
           } catch (error) { fail(error); }
         };
         return;
@@ -564,7 +678,8 @@ const StudioMountView = (() => {
         if (!link) { selected = null; return renderProps(routes); }
         const route = routeById.get(link.id);
         const {a, b} = wireEndpoints(link, board);
-        const length = route ? DR.lengthOf(route, {}) : null;
+        const options = board.wireOptions || {marginPercent:10, reserveMm:150};
+        const length = route ? DR.lengthOf(route, options) : null;
         holder.innerHTML = `<h3>Провод ${escape(link.tag)}</h3>
           <p class="fine">${escape((a?.tag || '—') + ' · ' + link.a.pin + ' → ' + (b?.tag || '—') + ' · ' + link.b.pin)}</p>
           <form data-mv-form="wire">
@@ -640,8 +755,132 @@ const StudioMountView = (() => {
         ? (boardOf().links || []).find(link => link.id === selected.id) : null;
     }
 
+    // --- Свободное перемещение и поворот -----------------------------------
+    function rotateDevice(id) {
+      const device = boardOf().devices.find(item => item.id === id);
+      if (!device) return;
+      const rect = deviceRect(device);
+      const rotation = ((rect.rotation || 0) + 90) % 360;
+      const cx = rect.x + rect.w / 2, cy = rect.y + rect.h / 2;
+      const w = rect.h, h = rect.w;
+      applyProject(M.placeDevice(project, boardId, id, {
+        x:Math.max(0, snap(cx - w / 2, grid)), y:Math.max(0, snap(cy - h / 2, grid)),
+        w, h, rotation}), 'Аппарат повёрнут на 90°.');
+    }
+
+    function nudge(dx, dy) {
+      const ids = multi.size ? [...multi] : (selected?.kind === 'device' ? [selected.id] : []);
+      if (!ids.length) return;
+      let next = project;
+      for (const id of ids) {
+        const device = M.boardOf(next, boardId).devices.find(item => item.id === id);
+        const rect = deviceRect(device);
+        next = M.placeDevice(next, boardId, id, {x:Math.max(0, rect.x + dx), y:Math.max(0, rect.y + dy)});
+      }
+      applyProject(next, 'Аппарат сдвинут на ' + grid + ' мм.');
+    }
+
+    function deleteSelection() {
+      if (multi.size || selected?.kind === 'device') {
+        const ids = multi.size ? [...multi] : [selected.id];
+        let next = project;
+        for (const id of ids) next = M.remove(next, id);
+        multi.clear(); selected = null;
+        applyProject(next, 'Аппарат удалён вместе со связями.');
+      } else if (selected?.kind === 'mount') {
+        applyProject(M.removeMounting(project, boardId, selected.id), 'Элемент удалён.');
+        selected = null;
+      } else if (selected?.kind === 'wire') {
+        applyProject(M.disconnect(project, selected.id), 'Провод удалён.');
+        selected = null;
+      }
+    }
+
+    function closeMenu() {
+      if (menu) { menu.remove(); menu = null; }
+    }
+
+    // Контекстное меню: те же действия, что в свойствах, без открытия панели.
+    function showMenu(event) {
+      closeMenu();
+      const deviceGroup = event.target.closest('[data-mv-device]');
+      const mountGroup = event.target.closest('[data-mv-mount]');
+      const wire = event.target.closest('[data-mv-wire]');
+      const items = [];
+      if (deviceGroup) {
+        const id = deviceGroup.dataset.mvDevice;
+        if (!multi.has(id)) { multi.clear(); multi.add(id); }
+        selected = {kind:'device', id};
+        items.push(['Повернуть на 90°', () => rotateDevice(id)],
+          ['На DIN-рейку', () => {
+            const device = boardOf().devices.find(item => item.id === id);
+            const bound = device ? P.bindRail(boardOf(), device) : null;
+            if (bound) applyProject(M.placeDevice(project, boardId, id, {x:bound.x, y:bound.y}), 'Аппарат на DIN-рейке.');
+          }],
+          ['Дублировать', () => {
+            let next = project;
+            for (const item of [...multi]) next = M.duplicateDevice(next, item, () => idOf('d'));
+            multi.clear(); selected = null;
+            applyProject(next, 'Аппарат продублирован.');
+          }],
+          ['Удалить', deleteSelection]);
+      } else if (mountGroup) {
+        const id = mountGroup.dataset.mvMount;
+        selected = {kind:'mount', id}; multi.clear();
+        const item = (boardOf().mountings || []).find(entry => entry.id === id);
+        const duct = item && H.types[item.type].category === 'Каналы';
+        if (duct) items.push([item.coverOpen ? 'Закрыть крышку канала' : 'Открыть крышку канала', () =>
+          applyProject(M.editMounting(project, boardId, id, {coverOpen:!item.coverOpen}),
+            item.coverOpen ? 'Крышка закрыта.' : 'Крышка открыта.')]);
+        items.push(['Повернуть на 90°', () => {
+          const rotation = (item.rotation + 90) % 360;
+          const turned = rotation === 90 || rotation === 270;
+          applyProject(M.editMounting(project, boardId, id,
+            {rotation, w:turned ? item.h : item.w, h:turned ? item.w : item.h}), 'Элемент повёрнут.');
+        }], ['Удалить', deleteSelection]);
+      } else if (wire) {
+        const id = wire.dataset.mvWire;
+        selected = {kind:'wire', id}; multi.clear();
+        const link = boardOf().links.find(item => item.id === id);
+        items.push([link?.routeLocked ? 'Освободить маршрут' : 'Зафиксировать маршрут', () =>
+          applyProject(M.setWireRoute(project, boardId, id, undefined, {routeLocked:!link?.routeLocked}),
+            link?.routeLocked ? 'Маршрут освобождён.' : 'Маршрут зафиксирован.')],
+          ['Ручная прокладка', () => { manual = {linkId:id, points:[]}; render(); }],
+          ['Удалить провод', deleteSelection]);
+      }
+      if (!items.length) return;
+      event.preventDefault();
+      render();
+      menu = html('div', 'mount-menu');
+      menu.setAttribute('role', 'menu');
+      for (const [label, action] of items) {
+        const button = html('button', '', label);
+        button.type = 'button';
+        button.setAttribute('role', 'menuitem');
+        button.onclick = () => { closeMenu(); action(); };
+        menu.append(button);
+      }
+      menu.style.left = Math.min(window.innerWidth - 220, event.clientX) + 'px';
+      menu.style.top = Math.min(window.innerHeight - 40 * items.length, event.clientY) + 'px';
+      document.body.append(menu);
+    }
+
     // --- События ----------------------------------------------------------
     let drag = null;
+    // Рамка выделения. Задняя панель занимает весь щит, поэтому рамка
+    // начинается и на ней, иначе выделить группу мышью невозможно.
+    function beginRubber(event) {
+      const start = mmPoint(event);
+      rubber = {start, current:start, add:event.shiftKey, el:node('rect', {
+        x:60 + start.x, y:60 + start.y, width:0, height:0, fill:'#087585', 'fill-opacity':.08,
+        stroke:'#087585', 'stroke-dasharray':'5 4', 'pointer-events':'none'})};
+      svg.append(rubber.el);
+      selected = null;
+    }
+    svg.addEventListener('contextmenu', showMenu);
+    document.addEventListener('pointerdown', event => {
+      if (menu && !event.target.closest('.mount-menu')) closeMenu();
+    });
     svg.addEventListener('pointerdown', event => {
       // В режиме ручной прокладки любой щелчок по плану — новая точка изгиба.
       if (manual) {
@@ -657,6 +896,16 @@ const StudioMountView = (() => {
         render();
         return;
       }
+      // Канал: щелчок по коробу открывает или закрывает крышку.
+      const ductHit = event.target.closest('[data-mv-duct]');
+      if (ductHit) {
+        const item = (boardOf().mountings || []).find(entry => entry.id === ductHit.dataset.mvDuct);
+        if (item) {
+          applyProject(M.editMounting(project, boardId, item.id, {coverOpen:!item.coverOpen}),
+            item.coverOpen ? 'Крышка канала закрыта.' : 'Крышка канала открыта.');
+          return;
+        }
+      }
       const deviceGroup = event.target.closest('[data-mv-device]');
       const mountGroup = event.target.closest('[data-mv-mount]');
       if (deviceGroup) {
@@ -671,31 +920,41 @@ const StudioMountView = (() => {
         multi.add(id);
         selected = {kind:'device', id};
         const device = boardOf().devices.find(item => item.id === id);
-        drag = {kind:'device', ids:[...multi], start:mmPoint(event),
+        drag = {kind:'device', ids:[...multi], start:mmPoint(event), free:event.altKey,
           origin:new Map([...multi].map(item => {
             const target = boardOf().devices.find(entry => entry.id === item);
             return [item, {...deviceRect(target)}];
           })),
           primary:device ? {...deviceRect(device)} : null, moved:false};
-        svg.setPointerCapture(event.pointerId);
+        try { svg.setPointerCapture(event.pointerId); } catch {}
         render();
         return;
       }
       if (mountGroup) {
         const id = mountGroup.dataset.mvMount;
+        const item = (boardOf().mountings || []).find(entry => entry.id === id);
+        if (item?.type === 'backPanel') { beginRubber(event); return; }
         selected = {kind:'mount', id};
         multi.clear();
-        const item = (boardOf().mountings || []).find(entry => entry.id === id);
         drag = {kind:'mount', id, start:mmPoint(event), origin:{x:item.x, y:item.y}, moved:false};
-        svg.setPointerCapture(event.pointerId);
+        try { svg.setPointerCapture(event.pointerId); } catch {}
         render();
         return;
       }
-      selected = null; multi.clear();
-      render();
+      // Пустая область: рамка группового выбора.
+      beginRubber(event);
     });
 
     svg.addEventListener('pointermove', event => {
+      if (rubber) {
+        const point = mmPoint(event);
+        rubber.current = point;
+        const x = Math.min(rubber.start.x, point.x), y = Math.min(rubber.start.y, point.y);
+        rubber.el.setAttribute('x', String(60 + x)); rubber.el.setAttribute('y', String(60 + y));
+        rubber.el.setAttribute('width', String(Math.abs(point.x - rubber.start.x)));
+        rubber.el.setAttribute('height', String(Math.abs(point.y - rubber.start.y)));
+        return;
+      }
       if (!drag) return;
       const point = mmPoint(event);
       const dx = point.x - drag.start.x, dy = point.y - drag.start.y;
@@ -706,7 +965,8 @@ const StudioMountView = (() => {
           const group = svg.querySelector('[data-mv-device="' + id + '"]');
           const origin = drag.origin.get(id);
           if (!group || !origin) continue;
-          group.setAttribute('transform', 'translate(' + (snap(dx, grid)) + ' ' + (snap(dy, grid)) + ')');
+          group.setAttribute('transform', 'translate(' + (drag.free ? dx : snap(dx, grid)) + ' ' +
+            (drag.free ? dy : snap(dy, grid)) + ')');
         }
       } else {
         const group = svg.querySelector('[data-mv-mount="' + drag.id + '"]');
@@ -715,6 +975,22 @@ const StudioMountView = (() => {
     });
 
     svg.addEventListener('pointerup', event => {
+      if (rubber) {
+        const box = {x:Math.min(rubber.start.x, rubber.current.x), y:Math.min(rubber.start.y, rubber.current.y),
+          w:Math.abs(rubber.current.x - rubber.start.x), h:Math.abs(rubber.current.y - rubber.start.y)};
+        const moved = box.w > 3 || box.h > 3;
+        if (!rubber.add) multi.clear();
+        if (moved) for (const device of boardOf().devices || []) {
+          const rect = deviceRect(device);
+          if (rect.x < box.x + box.w && box.x < rect.x + rect.w &&
+              rect.y < box.y + box.h && box.y < rect.y + rect.h) multi.add(device.id);
+        }
+        rubber.el.remove();
+        rubber = null;
+        selected = multi.size ? {kind:'device', id:[...multi][0]} : null;
+        render();
+        return;
+      }
       if (!drag) return;
       const current = drag; drag = null;
       const point = mmPoint(event);
@@ -730,7 +1006,7 @@ const StudioMountView = (() => {
             let y = Math.max(0, snap(origin.y + dy, grid));
             if (snapRail) {
               const device = M.boardOf(next, boardId).devices.find(item => item.id === id);
-              const bound = P.bindRail(M.boardOf(next, boardId), {...device, mm:{...origin, x, y}});
+              const bound = current.free ? null : P.bindRail(M.boardOf(next, boardId), {...device, mm:{...origin, x, y}});
               if (bound) { x = bound.x; y = bound.y; }
             }
             next = M.placeDevice(next, boardId, id, {x, y});
@@ -796,8 +1072,25 @@ const StudioMountView = (() => {
       tabButton.onclick = () => { tab = tabButton.dataset.mvTab; renderTabs(); };
     }
     q('grid').onchange = event => { grid = Number(event.currentTarget.value); };
+    const applyWireOptions = () => {
+      try {
+        applyProject(M.editBoard(project, boardId, {wireOptions:{marginPercent:Number(q('margin').value),
+          reserveMm:Number(q('reserve').value)}}), 'Запас провода обновлён: ' + q('margin').value + ' %, разделка ' +
+          q('reserve').value + ' мм.');
+      } catch (error) { fail(error); }
+    };
+    q('margin').onchange = applyWireOptions;
+    q('reserve').onchange = applyWireOptions;
     q('snap').onchange = event => { snapRail = event.currentTarget.checked; };
-    q('heat').onchange = event => { heat = event.currentTarget.checked; render(); };
+    q('heat').onchange = event => { heat = event.currentTarget.checked; mode = heat ? 'heat' : 'technical'; q('mode').value = mode; render(); };
+    q('mode').onchange = event => {
+      mode = event.currentTarget.value;
+      heat = mode === 'heat';
+      q('heat').checked = heat;
+      render();
+    };
+    q('undo').onclick = undo;
+    q('redo').onclick = redo;
     q('zoom-in').onclick = () => { zoom = Math.min(2.5, zoom * 1.15); svg.style.transform = 'scale(' + zoom + ')'; };
     q('zoom-out').onclick = () => { zoom = Math.max(.5, zoom / 1.15); svg.style.transform = 'scale(' + zoom + ')'; };
     q('fit').onclick = () => { zoom = 1; svg.style.transform = ''; render(); };
@@ -898,6 +1191,13 @@ const StudioMountView = (() => {
             if (!bound) throw Error('В щите нет DIN-рейки.');
             applyProject(M.placeDevice(project, boardId, device.id, {x:bound.x, y:bound.y}), 'Аппарат на DIN-рейке.');
           }
+        } else if (action === 'bridge') {
+          const ids = [...multi];
+          try { applyProject(M.addBridge(project, boardId, ids, {poles:ids.length}),
+            'Перемычка установлена: ' + ids.length + ' контактов.'); }
+          catch (error) { fail(error); }
+        } else if (action === 'rotate-device') {
+          if (selected?.kind === 'device') rotateDevice(selected.id);
         } else if (action === 'rotate') {
           const item = (boardOf().mountings || []).find(entry => entry.id === selected?.id);
           if (item) {
@@ -916,11 +1216,46 @@ const StudioMountView = (() => {
 
     const keydown = event => {
       if (event.key === 'Escape') {
+        if (menu) { closeMenu(); return; }
         if (manual) { manual = null; render(); }
         else if (full) { full = false; overlay.classList.remove('is-full'); render(); }
         else close();
+        return;
       }
-      if (event.key === 'Enter' && manual) finishManual();
+      if (event.key === 'Enter' && manual) { finishManual(); return; }
+      const tag = String(event.target?.tagName || '').toUpperCase();
+      if (['INPUT', 'SELECT', 'TEXTAREA'].includes(tag)) return;
+      const mod = event.metaKey || event.ctrlKey;
+      const key = event.key.toLowerCase();
+      if (mod && key === 'z') { event.preventDefault(); if (event.shiftKey) redo(); else undo(); return; }
+      if (mod && key === 'y') { event.preventDefault(); redo(); return; }
+      if (mod && key === 'd') {
+        event.preventDefault();
+        const ids = multi.size ? [...multi] : (selected?.kind === 'device' ? [selected.id] : []);
+        if (!ids.length) return;
+        let next = project;
+        for (const id of ids) next = M.duplicateDevice(next, id, () => idOf('d'));
+        multi.clear(); selected = null;
+        applyProject(next, 'Аппарат продублирован.');
+        return;
+      }
+      if (mod && key === 'a') {
+        event.preventDefault();
+        multi = new Set((boardOf().devices || []).map(device => device.id));
+        selected = multi.size ? {kind:'device', id:[...multi][0]} : null;
+        render();
+        return;
+      }
+      if (event.key === 'Delete' || event.key === 'Backspace') { event.preventDefault(); deleteSelection(); return; }
+      if (key === 'r' && selected?.kind === 'device') { rotateDevice(selected.id); return; }
+      if (selected?.kind === 'device' && event.key.startsWith('Arrow')) {
+        event.preventDefault();
+        const step = event.shiftKey ? grid * 10 : grid;
+        if (event.key === 'ArrowLeft') nudge(-step, 0);
+        if (event.key === 'ArrowRight') nudge(step, 0);
+        if (event.key === 'ArrowUp') nudge(0, -step);
+        if (event.key === 'ArrowDown') nudge(0, step);
+      }
     };
     document.addEventListener('keydown', keydown);
     const close = () => {
@@ -937,6 +1272,11 @@ const StudioMountView = (() => {
         material:'steel', ip:'IP31', ventilation:'none'}), 'Корпус 600×800×200 мм добавлен.'); }
       catch (error) { console.error(error); }
     }
+    // Раздельные винтовые шины N и PE добавляются при первом открытии щита.
+    try {
+      const next = M.ensureBusbars(project, boardId);
+      if (next !== project) { historyStack = []; project = next; if (options.onChange) options.onChange(project); }
+    } catch (error) { console.error(error); }
     render();
     return {close, get project() { return project; }};
   }

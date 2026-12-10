@@ -7,6 +7,7 @@
 const StudioOverlap = (() => {
   const L = typeof module === 'undefined' ? StudioLine : require('./linediagram.js');
   const S = typeof module === 'undefined' ? StudioSheet : require('./sheet.js');
+  const LB = typeof module === 'undefined' ? StudioLabels : require('./labels.js');
   const MM = 3.7795275591;
   const round = (value, digits = 1) => Number(Number(value).toFixed(digits));
 
@@ -23,15 +24,11 @@ const StudioOverlap = (() => {
     return x1 < rect.x + rect.w && rect.x < x2 && y1 < rect.y + rect.h && rect.y < y2;
   }
 
-  // Метки проводов стоят рядом с сегментом. Для анализа берём габарит текста.
-  function wireLabel(wire) {
-    const inlet = String(wire.id).startsWith('inlet-');
-    const anchor = inlet ? wire.points[0] : (wire.points[2] || wire.points[1] || wire.points[0]);
-    const value = [wire.tag, wire.phase, wire.section ? wire.section + ' мм²' : ''].filter(Boolean).join(' · ');
-    const width = L.textWidth(value, 8) * (inlet ? 1 : 1.1);
-    return inlet
-      ? {x:anchor.x, y:anchor.y + 26 - width, w:width, h:9, value, inlet:true}
-      : {x:anchor.x + 4, y:anchor.y - 13, w:width, h:10, value};
+  // Габарит подписи берётся из единой раскладки labels.js: тот же текст,
+  // тот же шрифт и то же место, что в редакторе и PDF.
+  function wireLabel(label) {
+    return {x:label.rect.x, y:label.rect.y, w:label.rect.w, h:label.rect.h,
+      value:label.value, inlet:String(label.wireId).startsWith('inlet-'), id:label.wireId};
   }
 
   function analyze(project, options = {}) {
@@ -51,8 +48,8 @@ const StudioOverlap = (() => {
       }
     }
 
-    // 2. Подписи проводов: друг на друге и на УГО.
-    const labels = model.wires.map(wire => ({wire, rect:wireLabel(wire)}));
+    // 2. Подписи проводов: друг на друге, на УГО, на линиях связи.
+    const labels = LB.ofProject(project, model).map(item => ({wire:{id:item.wireId}, rect:wireLabel(item)}));
     for (let i = 0; i < labels.length; i++) {
       const label = labels[i];
       if (nodes.some(item => overlaps(label.rect, item.rect))) {
@@ -63,6 +60,16 @@ const StudioOverlap = (() => {
         if (overlaps(label.rect, labels[j].rect)) {
           push('warning', 'wire-label', 'Подписи проводов ' + label.rect.value + ' и ' +
             labels[j].rect.value + ' перекрываются', [label.wire.id, labels[j].wire.id]);
+        }
+      }
+      for (const wire of model.wires) {
+        if (wire.id === label.wire.id) continue;
+        for (let index = 1; index < wire.points.length; index++) {
+          if (segmentCrossesBox(wire.points[index - 1], wire.points[index], label.rect)) {
+            push('warning', 'wire-label', 'Подпись ' + label.rect.value + ' на линии проводника',
+              [label.wire.id, wire.id]);
+            index = wire.points.length;
+          }
         }
       }
     }
@@ -110,6 +117,11 @@ const StudioOverlap = (() => {
         push('critical', 'title-block', 'Подпись ' + label.rect.value + ': попадает в основную надпись',
           [label.wire.id]);
       }
+      if (label.rect.x < 0 || label.rect.y < 0 || label.rect.x + label.rect.w > limitX ||
+          label.rect.y + label.rect.h > limitY) {
+        push('warning', 'label-outside', 'Подпись ' + label.rect.value + ': выходит за рамку листа',
+          [label.wire.id]);
+      }
     }
 
     // 5. Читаемость масштаба.
@@ -137,7 +149,20 @@ const StudioOverlap = (() => {
     const actions = [];
     let report = analyze(board);
     const structural = report.issues.filter(item =>
-      ['symbol', 'wire-symbol', 'wire-label', 'outside', 'title-block'].includes(item.kind));
+      ['symbol', 'wire-symbol', 'wire-label', 'label-outside', 'outside', 'title-block'].includes(item.kind));
+    // Подписи сначала возвращаются к автоматическому месту: ручные сдвиги могли устареть.
+    if (report.issues.some(item => item.kind === 'wire-label' || item.kind === 'label-outside')) {
+      const ids = new Set(report.issues.filter(item => item.kind === 'wire-label' || item.kind === 'label-outside')
+        .flatMap(item => item.ids));
+      const labels = {...(board.wireLabels || {})};
+      let changed = false;
+      for (const id of ids) if (labels[id]) { delete labels[id]; changed = true; }
+      if (changed) {
+        board = {...board, ...(Object.keys(labels).length ? {wireLabels:labels} : {wireLabels:undefined})};
+        report = analyze(board);
+        actions.push('Подписи проводников переставлены автоматически.');
+      }
+    }
     if (!structural.length) {
       const formats = ['A4', 'A3', 'A2', 'A1', 'A0'];
       const current = formats.indexOf(board.sheet?.format || 'A3');

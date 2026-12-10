@@ -308,6 +308,56 @@ const StudioCatalog = (() => {
       source:'https://www.wago.com/ae/relay-and-optocoupler-modules/relay-module/p/857-304',
       status:'rounded', evidence:'В эскизе занимает одну целую ячейку, физическая ширина 6 мм.',
     }),
+    // Schneider Electric Linergy TR: винтовые проходные и PE-клеммники.
+    // Габариты и токи — из каталога Linergy (9080CT1301, D12000156839477).
+    seTrv22:verified('terminal',1,2,{
+      name:'Linergy TR NSYTRV22 2,5 мм²', brand:'Schneider Electric', sku:'NSYTRV22', widthMm:5.2,
+      rating:'2,5 мм² · 24 А · 1000 В', dims:{height:47.5, depth:47.7}, terminalSection:4,
+      source:'https://cdn-storage-product-mdm-dam-prod-eastus-01.azureedge.net/pdf/D12000156839477.pdf',
+      status:'rounded', evidence:'Ширина 5,2 мм; в эскизе одна ячейка 17,5 мм.',
+    }),
+    seTrv42:verified('terminal',1,2,{
+      name:'Linergy TR NSYTRV42 4 мм²', brand:'Schneider Electric', sku:'NSYTRV42', widthMm:6.2,
+      rating:'4 мм² · 32 А · 1000 В', dims:{height:47.5, depth:47.7}, terminalSection:6,
+      source:'https://cdn-storage-product-mdm-dam-prod-eastus-01.azureedge.net/pdf/D12000156839477.pdf',
+      status:'rounded', evidence:'Ширина 6,2 мм; в эскизе одна ячейка 17,5 мм.',
+    }),
+    seTrv62:verified('terminal',1,2,{
+      name:'Linergy TR NSYTRV62 6 мм²', brand:'Schneider Electric', sku:'NSYTRV62', widthMm:8.2,
+      rating:'6 мм² · 41 А · 1000 В', dims:{height:47.5, depth:47.7}, terminalSection:10,
+      source:'https://cdn-storage-product-mdm-dam-prod-eastus-01.azureedge.net/pdf/D12000156839477.pdf',
+      status:'rounded', evidence:'Ширина 8,2 мм; в эскизе одна ячейка 17,5 мм.',
+    }),
+    seTrv44:verified('terminal',1,4,{
+      name:'Linergy TR NSYTRV44 4 мм², 4 контакта', brand:'Schneider Electric', sku:'NSYTRV44', widthMm:6.2,
+      rating:'4 мм² · 32 А · 4 контакта', dims:{height:47.5, depth:47.7}, terminalSection:6,
+      source:'https://www.se.com/us/en/product/NSYTRV44/',
+      status:'rounded', evidence:'Ширина ряда 6,2 мм по каталогу Linergy.',
+    }),
+    seTrv22pe:verified('terminal',1,2,{
+      name:'Linergy TR NSYTRV22PE PE 2,5 мм²', brand:'Schneider Electric', sku:'NSYTRV22PE', widthMm:5.2,
+      rating:'2,5 мм² · PE', dims:{height:47.5, depth:47.7}, terminalSection:4,
+      source:'https://cdn-storage-product-mdm-dam-prod-eastus-01.azureedge.net/pdf/D12000156839477.pdf',
+      status:'rounded', evidence:'Ширина 5,2 мм; PE-клемма.',
+    }),
+    seTrv42pe:verified('terminal',1,2,{
+      name:'Linergy TR NSYTRV42PE PE 4 мм²', brand:'Schneider Electric', sku:'NSYTRV42PE', widthMm:6.2,
+      rating:'4 мм² · PE', dims:{height:47.5, depth:47.7}, terminalSection:6,
+      source:'https://www.se.com/us/en/product/NSYTRV42PE/',
+      status:'rounded', evidence:'Ширина 6,2 мм; PE-клемма.',
+    }),
+    seTrv62pe:verified('terminal',1,2,{
+      name:'Linergy TR NSYTRV62PE PE 6 мм²', brand:'Schneider Electric', sku:'NSYTRV62PE', widthMm:8.2,
+      rating:'6 мм² · PE', dims:{height:47.5, depth:47.7}, terminalSection:10,
+      source:'https://cdn-storage-product-mdm-dam-prod-eastus-01.azureedge.net/pdf/D12000156839477.pdf',
+      status:'rounded', evidence:'Ширина 8,2 мм; PE-клемма.',
+    }),
+    seTrv42sc:verified('terminal',1,2,{
+      name:'Linergy TR NSYTRV42SC с размыкателем 4 мм²', brand:'Schneider Electric', sku:'NSYTRV42SC', widthMm:6.2,
+      rating:'4 мм² · 20 А · 500 В · размыкатель', dims:{height:49.1, depth:57.8}, terminalSection:6,
+      source:'https://cdn-storage-product-mdm-dam-prod-eastus-01.azureedge.net/pdf/D12000156839477.pdf',
+      status:'rounded', evidence:'Ширина 6,2 мм, длина 57,8 мм по каталогу.',
+    }),
     wago20021201:verified('terminal',1,2,{
       name:'Проходная клемма TOPJOB S', brand:'WAGO', sku:'2002-1201', widthMm:5.2, rating:'2 зажима',
       source:'https://www.wago.com/gb/rail-mount-terminal-blocks/2-conductor-through-terminal-block/p/2002-1201',
@@ -353,6 +403,19 @@ const StudioCatalog = (() => {
     ...schneiderMeters,
   });
 
+  // Паспортные данные ABB S200 из официального технического описания
+  // (2CDC002157D0202 и каталог S200): габарит 88×69×17,5 мм на полюс,
+  // момент 2,8 Н·м, клеммы 35 мм², Icu 10 кА, потери по таблице.
+  const abbS200Doc = 'https://library.e.abb.com/public/5906ba49c10644479a1901b80e143498/2CDC002157D0202_view.pdf';
+  const abbLosses = {C6:2.16, C8:1.65, C10:2.20, C13:2.62, C16:3.28, C20:3.14};
+  for (const [key, spec] of Object.entries(devices)) {
+    if (spec.brand !== 'ABB' || !String(spec.name).startsWith('S20')) continue;
+    const current = /(?:B|C|D)(\d+)/.exec(spec.rating || '');
+    devices[key] = {...spec, icn:6, icu:10, dims:{height:88, depth:69}, torque:2.8,
+      terminalSection:35, ...(current && abbLosses['C' + current[1]] ? {losses:abbLosses['C' + current[1]]} : {}),
+      passportSource:abbS200Doc, passportDate:'2026-12-10'};
+  }
+
   // Инженерные поля: только то, что есть в документе производителя.
   // Icn берётся из карточки, если отключающая способность указана в названии
   // или характеристике. Остальные поля остаются пустыми, а не заполняются
@@ -375,6 +438,11 @@ const StudioCatalog = (() => {
       terminalSection:spec.terminalSection ?? null, torque:spec.torque ?? null,
       contacts, image:spec.image || null, source:spec.source || '',
       status:spec.status || 'template',
+      mountingGap:spec.mountingGap ?? null, temperatures:spec.temperatures ?? null,
+      characteristics:spec.characteristics ?? null,
+      provenance:spec.passportSource
+        ? {source:spec.passportSource, date:spec.passportDate || null, doc:spec.source || ''}
+        : {source:spec.source || '', date:spec.checked || null, doc:spec.source || ''},
     };
   }
 
@@ -391,6 +459,28 @@ const StudioCatalog = (() => {
       if (options.thermal && !data.losses) return false;
       return true;
     }).map(([key]) => key);
+  }
+
+  // Покрытие паспортных полей: сколько позиций имеют значение и источник.
+  function passportStats() {
+    const keys = Object.keys(devices);
+    const fields = ['icn','icu','ics','i2t','losses','torque','terminalSection','image','contacts'];
+    const result = {total:keys.length, fields:{}, sourced:0};
+    for (const field of fields) {
+      const rows = keys.map(key => engineeringOf(key)).filter(data =>
+        field === 'image' ? data.image : field === 'contacts' ? data.contacts
+          : field === 'torque' ? data.torque : data[field] !== null && data[field] !== undefined);
+      result.fields[field] = rows.length;
+    }
+    result.sourced = keys.filter(key => {
+      const spec = devices[key];
+      return !!spec.passportSource;
+    }).length;
+    result.dims = keys.filter(key => {
+      const data = engineeringOf(key);
+      return data.dims.height && data.dims.depth;
+    }).length;
+    return result;
   }
 
   function fieldStats() {
@@ -487,7 +577,7 @@ const StudioCatalog = (() => {
   }
 
   return Object.freeze({devices,enclosures,kinds,customKinds,consumers,registerUser,
-    engineeringOf,filterDevices,fieldStats});
+    engineeringOf,filterDevices,fieldStats,passportStats});
 })();
 
 if (typeof module !== 'undefined') module.exports = StudioCatalog;

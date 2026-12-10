@@ -303,3 +303,9 @@ table.mini th,table.mini td{border-bottom:1px solid #e2ebe8;padding:3px 4px;text
 .sel-full-head h2{margin:0;font-size:20px}
 .sel-toggles{display:flex;flex-wrap:wrap;gap:12px;margin:10px 0}
 .sel-full-body svg{width:100%;height:auto}
+
+/* Контекстное меню плана щита: действия без открытия свойств. */
+.mount-menu{position:fixed;z-index:1200;display:grid;gap:2px;min-width:200px;padding:4px;
+  background:#fff;border:1px solid #c9d4d0;border-radius:10px;box-shadow:0 12px 32px rgba(20,40,40,.24)}
+.mount-menu button{text-align:left;border:0;background:#fff;padding:8px 10px;border-radius:6px;font:inherit;font-size:13px;cursor:pointer}
+.mount-menu button:hover,.mount-menu button:focus-visible{background:#e8f2ef}

@@ -11,6 +11,7 @@ const StudioLine = (() => {
   const M = typeof module === 'undefined' ? Studio : require('./model.js');
   const S = typeof module === 'undefined' ? StudioSheet : require('./sheet.js');
   const G = typeof module === 'undefined' ? StudioUgo : require('./ugo.js');
+  const LB = typeof module === 'undefined' ? null : require('./labels.js');
   const MM = 3.7795275591; // пикселей SVG на миллиметр при 96 dpi
 
   const grid = Object.freeze({
@@ -196,11 +197,20 @@ const StudioLine = (() => {
     // Каналы: горизонтальные полосы в промежутках и вертикальные проходы между колонками.
     const lanes = [], channels = [];
     const rangesOverlap = (a1,a2,b1,b2) => Math.min(a2,b2) > Math.max(a1,b1);
+    // Горизонтальная полоса не должна проходить сквозь корпус аппарата.
+    const bodyHits = (y, x1, x2) => nodes.some(node =>
+      y > node.y - 4 && y < node.y + node.height + 4 &&
+      rangesOverlap(Math.min(x1,x2)-4, Math.max(x1,x2)+4, node.x - 2,
+        node.x + node.width + node.labelWidth + 4));
+    const channelHits = (x, y1, y2) => nodes.some(node =>
+      x > node.x - 4 && x < node.x + node.width + node.labelWidth + 4 &&
+      rangesOverlap(Math.min(y1,y2)-4, Math.max(y1,y2)+4, node.y - 2, node.y + node.height + 2));
     function laneFor(x1, x2, fromY) {
       let y = fromY;
-      for (let step = 0; step < 14; step++) {
+      for (let step = 0; step < 40; step++) {
         const conflict = lanes.some(lane => Math.abs(lane.y - y) < 9 &&
-          rangesOverlap(Math.min(x1,x2)-4, Math.max(x1,x2)+4, lane.x1, lane.x2));
+          rangesOverlap(Math.min(x1,x2)-4, Math.max(x1,x2)+4, lane.x1, lane.x2)) ||
+          bodyHits(y, x1, x2);
         if (!conflict) break;
         y += 9;
       }
@@ -209,21 +219,35 @@ const StudioLine = (() => {
     }
     function channelFor(base, y1, y2) {
       let x = base;
-      for (let step = 0; step < 7; step++) {
+      for (let step = 0; step < 40; step++) {
         const conflict = channels.some(channel => Math.abs(channel.x - x) < 8 &&
-          rangesOverlap(Math.min(y1,y2)-4, Math.max(y1,y2)+4, channel.y1, channel.y2));
+          rangesOverlap(Math.min(y1,y2)-4, Math.max(y1,y2)+4, channel.y1, channel.y2)) ||
+          channelHits(x, y1, y2);
         if (!conflict) break;
         x -= 9;
       }
       channels.push({x, y1:Math.min(y1,y2), y2:Math.max(y1,y2)});
       return Math.max(8, x);
     }
+    // Вертикальный выход из аппарата не должен проходить сквозь соседний аппарат.
+    const verticalHits = (x, y1, y2) => nodes.some(node =>
+      x > node.x - 4 && x < node.x + node.width + node.labelWidth + 4 &&
+      rangesOverlap(Math.min(y1,y2)-4, Math.max(y1,y2)+4, node.y - 2, node.y + node.height + 2));
     function route(ax, exitY, target, extra = {}) {
       // Разные жилы входят в аппарат в разные точки, чтобы линии не слипались.
       const entryY = extra.entryY ?? target.y + target.height / 2;
       const laneY = laneFor(ax, target.x - 18, exitY + 14);
       const chX = channelFor(target.x - 18, laneY, entryY);
-      const points = [{x:ax,y:exitY},{x:ax,y:laneY},{x:chX,y:laneY},{x:chX,y:entryY},{x:target.x,y:entryY}];
+      // Если под аппаратом стоит другой аппарат, выходим вбок и уже потом вниз.
+      let outX = ax;
+      if (verticalHits(ax, exitY, laneY)) {
+        for (const shift of [14, -14, 28, -28, 42, -42, 56, -56]) {
+          if (!verticalHits(ax + shift, exitY, laneY)) { outX = ax + shift; break; }
+        }
+      }
+      const points = outX === ax
+        ? [{x:ax,y:exitY},{x:ax,y:laneY},{x:chX,y:laneY},{x:chX,y:entryY},{x:target.x,y:entryY}]
+        : [{x:ax,y:exitY},{x:outX,y:exitY},{x:outX,y:laneY},{x:chX,y:laneY},{x:chX,y:entryY},{x:target.x,y:entryY}];
       return {...extra, points, lane:laneY, channel:chX};
     }
 
@@ -456,21 +480,17 @@ const StudioLine = (() => {
 
     // Чертеж схемы.
     const content = el('g', { transform:`translate(${sheet.x*MM} ${sheet.y*MM}) scale(${sheet.k*MM})` });
+    // Подписи проводников: фактические размеры, свободное место, ручной сдвиг.
+    // Та же раскладка идёт в проверку наложений и в PDF.
+    const labelsLib = typeof StudioLabels !== 'undefined' ? StudioLabels : LB;
+    const labels = labelsLib.ofProject(project, model);
+    const labelById = new Map(labels.map(label => [label.wireId, label]));
     for (const wire of model.wires) {
       const points = wire.points.map(point => point.x + ',' + point.y).join(' ');
       content.append(el('polyline', { points, class:'ld-wire', 'data-line-wire':wire.id }));
-      const label = wire.points[2] || wire.points[1];
-      const inletWire = String(wire.id).startsWith('inlet-');
-      const value = inletWire
-        ? [wire.phase, wire.section ? wire.section + ' мм²' : ''].filter(Boolean).join(' · ')
-        : [wire.tag, wire.phase, wire.section ? wire.section + ' мм²' : ''].filter(Boolean).join(' · ');
-      // Жилы ввода подписываем вдоль вертикального канала: пять горизонтальных подписей слипаются.
-      // Жилы ввода подписываем вдоль своей вертикали у ввода: пять горизонтальных подписей слипаются.
-      const sourcePoint = wire.points[0];
-      content.append(inletWire
-        ? el('text', { x:sourcePoint.x + 5, y:sourcePoint.y + 26, class:'ld-wire-label', 'text-anchor':'end',
-            transform:'rotate(-90 ' + (sourcePoint.x + 5) + ' ' + (sourcePoint.y + 26) + ')' }, value)
-        : el('text', { x:label.x + 4, y:label.y - 4, class:'ld-wire-label' }, value));
+      const label = labelById.get(wire.id);
+      if (label) content.append(el('text', { x:label.x, y:label.y, class:'ld-wire-label',
+        'data-line-label':wire.id }, label.value));
       content.append(el('circle', { cx:wire.points.at(-1).x, cy:wire.points.at(-1).y, r:2.2, class:'ld-node' }));
     }
     for (const node of model.nodes) {

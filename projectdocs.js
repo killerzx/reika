@@ -18,6 +18,7 @@ const StudioDocs = (() => {
   const PL = typeof module === 'undefined' ? StudioPlacement : require('./placement.js');
   const DR = typeof module === 'undefined' ? StudioDuctRoute : require('./ductroute.js');
   const OV = typeof module === 'undefined' ? StudioOverlap : require('./overlap.js');
+  const LB = typeof module === 'undefined' ? StudioLabels : require('./labels.js');
   const MM = 72 / 25.4;
   const sizes = Object.freeze({A4:[297,210],A3:[420,297],A2:[594,420],A1:[841,594],A0:[1189,841]});
   const paper = E.internals.paper;
@@ -122,18 +123,17 @@ const StudioDocs = (() => {
     const k = Math.min(area.width / model.width, area.height / model.height);
     const ox = area.x + (area.width - model.width * k) / 2, oy = area.y;
     const tx = x => ox + x * k, ty = y => oy + y * k;
-    let wireIndex = 0;
+    // Подписи проводников берутся из общей раскладки: те же размеры, что в редакторе.
+    const labels = LB.ofProject(board, model);
     for (const wire of model.wires) {
       for (let index = 1; index < wire.points.length; index++) {
         const a = wire.points[index - 1], b = wire.points[index];
         page.line(tx(a.x), ty(a.y), tx(b.x), ty(b.y), {color:'0.12 0.2 0.26', width:.7});
       }
-      // Подписи проводов разводятся по высоте, чтобы не накладываться.
-      const at = wire.points[2] || wire.points[1];
-      const label = [wire.tag, wire.phase, wire.section ? String(wire.section).replace('.', ',') + ' мм²' : '']
-        .filter(Boolean).join(' · ');
-      if (at) page.label(tx(at.x) + 3, ty(at.y) - 3 + (wireIndex++ % 5) * 6,
-        Math.max(3.4, 7 * k), label, {color:'0.25 0.35 0.4'});
+    }
+    for (const item of labels) {
+      page.label(tx(item.x), ty(item.y), Math.max(3.2, 7.5 * k), item.value,
+        {color:'0.25 0.35 0.4'});
     }
     for (const node of model.nodes) {
       const x = tx(node.x), y = ty(node.y), w = node.width * k, h = node.height * k;
@@ -562,7 +562,7 @@ const StudioDocs = (() => {
       'Трасса, мм','С запасом, м','Класс','Маршрут']];
     const catalog = M.catalog;
     const byId = new Map((board.devices || []).map(device => [device.id, device]));
-    for (const row of DR.schedule(board, result, {marginPercent:10, reserveMm:150})) {
+    for (const row of DR.schedule(board, result, board.wireOptions || {marginPercent:10, reserveMm:150})) {
       void catalog;
       rows.push([row.tag, row.mark, row.section ?? '—', row.color, row.phase || '—',
         row.from, row.fromPin, row.to, row.toPin, row.routeMm, row.totalM, row.klass,

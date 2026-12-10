@@ -5,7 +5,7 @@
 // Размеры — типовые для класса изделий, в миллиметрах. Точный размер конкретной
 // модели указывает производитель; для типовых позиций стоит пометка typical.
 const StudioHardware = (() => {
-  const types = Object.freeze({
+  const types = ({
     dinRail:      {name:'DIN-рейка 35×7,5', category:'Рейки', w:1000,h:35,d:7.5, source:'IEC 60715:2017', typical:false},
     dinRail15:    {name:'DIN-рейка 35×15', category:'Рейки', w:1000,h:35,d:15, source:'IEC 60715:2017', typical:false},
     endStop:      {name:'Ограничитель рейки', category:'Рейки', w:10,h:45,d:35, source:'IEC 60715:2017', typical:true},
@@ -36,7 +36,34 @@ const StudioHardware = (() => {
     doorButton:   {name:'Кнопка управления на дверь', category:'Дверь', w:22,h:22,d:30, source:'IEC 60947-5-1:2016', typical:true},
     doorLamp:     {name:'Лампа индикации на дверь', category:'Дверь', w:22,h:22,d:30, source:'IEC 60947-5-1:2016', typical:true},
     doorSelector: {name:'Переключатель на дверь', category:'Дверь', w:30,h:30,d:40, source:'IEC 60947-5-1:2016', typical:true},
+
+    // Schneider Electric Linergy TR: реальные аксессуары клеммных колодок.
+    trEndPlate22: {name:'Заглушка Linergy TR NSYTRAC22', category:'Клеммы', w:2.2,h:47.5,d:47.7,
+      source:'https://cdn-storage-product-mdm-dam-prod-eastus-01.azureedge.net/pdf/D12000156839477.pdf',
+      typical:false, brand:'Schneider Electric', sku:'NSYTRAC22', fits:['seTrv22','seTrv22pe']},
+    trEndPlate42: {name:'Заглушка Linergy TR NSYTRACE24', category:'Клеммы', w:2.2,h:47.5,d:47.7,
+      source:'https://cdn-storage-product-mdm-dam-prod-eastus-01.azureedge.net/pdf/D12000156839477.pdf',
+      typical:false, brand:'Schneider Electric', sku:'NSYTRACE24', fits:['seTrv42','seTrv42pe','seTrv42sc']},
+    trPartition42: {name:'Разделительная пластина NSYTRAPE24', category:'Клеммы', w:2,h:47.5,d:47.7,
+      source:'https://cdn-storage-product-mdm-dam-prod-eastus-01.azureedge.net/pdf/D12000156839477.pdf',
+      typical:false, brand:'Schneider Electric', sku:'NSYTRAPE24', fits:['seTrv42','seTrv42pe']},
+    trStopClip:  {name:'Фиксатор рейки NSYTRAAB35', category:'Рейки', w:5.2,h:47.5,d:47.7,
+      source:'https://cdn-storage-product-mdm-dam-prod-eastus-01.azureedge.net/pdf/D12000156839477.pdf',
+      typical:false, brand:'Schneider Electric', sku:'NSYTRAAB35'},
+    trStopScrew: {name:'Фиксатор рейки NSYTRAABV35', category:'Рейки', w:9.5,h:47.5,d:47.7,
+      source:'https://cdn-storage-product-mdm-dam-prod-eastus-01.azureedge.net/pdf/D12000156839477.pdf',
+      typical:false, brand:'Schneider Electric', sku:'NSYTRAABV35'},
   });
+  // Винтовые шины N и PE по числу контактов. Шаг контактов 9 мм — типовой,
+  // каталожный размер конкретной шины проверяют по документу производителя.
+  for (const count of [4,6,8,10,12,14,16,18,20,24]) {
+    const width = count * 9;
+    types['busN' + count] = {name:'Шина N, ' + count + ' контактов', category:'Шины', w:width,h:12,d:12,
+      source:'IEC 60947-7-1:2009', typical:true, contacts:count, pole:'N'};
+    types['busPE' + count] = {name:'Шина PE, ' + count + ' контактов', category:'Шины', w:width,h:12,d:12,
+      source:'IEC 60947-7-1:2009', typical:true, contacts:count, pole:'PE'};
+  }
+  Object.freeze(types);
   const categories = Object.freeze([...new Set(Object.values(types).map(item => item.category))]);
   const rotations = Object.freeze([0, 90, 180, 270]);
   const round = value => Math.round(Number(value) || 0);
@@ -57,6 +84,7 @@ const StudioHardware = (() => {
       w: width, h: height, rotation,
       label: typeof raw.label === 'string' ? raw.label.trim().slice(0, 40) : '',
       note: typeof raw.note === 'string' ? raw.note.trim().slice(0, 120) : '',
+      coverOpen: raw.coverOpen === true,
     };
   }
 
@@ -183,7 +211,7 @@ const StudioHardware = (() => {
   function enclosureOf(key) { return enclosures.find(item => item.key === key) || null; }
 
   return {types, categories, rotations, normalizeMounting, normalizeCase, list, audit, autoFix, overlaps,
-    enclosures, enclosureList, enclosureOf, clearance:2};
+    enclosures, enclosureList, enclosureOf, clearance:2, busbarTypes:(count,pole)=>'bus'+String(pole||'N')+String(count||10)};
 })();
 
 if (typeof module !== 'undefined') module.exports = StudioHardware;

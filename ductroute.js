@@ -31,8 +31,10 @@ const StudioDuctRoute = (() => {
         y1:horizontal ? item.y + h / 2 : item.y,
         x2:horizontal ? item.x + w : item.x + w / 2,
         y2:horizontal ? item.y + h / 2 : item.y + h,
-        x:item.x, y:item.y, w, h,
-        capacity:Math.max(1, Math.floor(w * spec.d * 0.4 / 12)),
+        x:item.x, y:item.y, w, h, depth:spec.d,
+        // Полезная площадь канала: 35 % габарита с учётом крышки и монтажа.
+        area:Math.max(100, Math.round(w * spec.d * 0.35)),
+        capacity:Math.max(1, Math.floor(w * spec.d * 0.35 / 12)),
       };
     });
   }
@@ -44,10 +46,14 @@ const StudioDuctRoute = (() => {
     return Math.PI * diameter * diameter / 4;
   }
 
-  function radiusOf(section) {
+  // Наружный диаметр провода с изоляцией, мм: медь плюс 1,2 мм изоляции.
+  function diameterOf(section) {
     const copper = Math.max(0.14, Number(section) || 1.5);
-    const diameter = Math.sqrt(copper / Math.PI) * 2 + 1.2;
-    return Math.max(4, diameter * 3);
+    return round(Math.sqrt(copper / Math.PI) * 2 + 1.2, 2);
+  }
+
+  function radiusOf(section) {
+    return Math.max(4, diameterOf(section) * 3);
   }
 
   function classOf(link) {
@@ -320,12 +326,26 @@ const StudioDuctRoute = (() => {
       routes.push(route);
       note(route, occupancy, net);
     }
+    // Заполнение считается по площади проводников, а не только по их числу:
+    // толстый кабель занимает место нескольких тонких.
     const fill = net.ducts.map(duct => {
-      const load = occupancy.get(duct.id) || {wires:0, power:0, control:0};
+      const load = occupancy.get(duct.id) || {wires:0, power:0, control:0, area:0};
+      const percent = Math.round(100 * load.area / Math.max(1, duct.area));
       return {id:duct.id, name:duct.name, capacity:duct.capacity, used:load.wires,
-        percent:Math.round(100 * load.wires / Math.max(1, duct.capacity)),
-        power:load.power, control:load.control};
+        areaUsed:round(load.area, 1), areaTotal:duct.area, percent,
+        power:load.power, control:load.control,
+        impossible:percent > 100,
+      };
     });
+    // Невозможная прокладка: канал переполнен или проводник не прошёл по радиусу.
+    for (const duct of fill) {
+      if (!duct.impossible) continue;
+      for (const route of routes) {
+        if (!route.ducts || !route.ducts.includes(duct.id)) continue;
+        route.warnings = [...new Set([...(route.warnings || []),
+          'Канал «' + duct.name + '» переполнен: ' + duct.percent + ' % площади. Провод не помещается.'])];
+      }
+    }
     void catalog; void byId;
     return {routes, unresolved, fill, ducts:net.ducts, occupancy};
   }
@@ -376,7 +396,7 @@ const StudioDuctRoute = (() => {
     });
   }
 
-  return {ducts, network, routeWire, routeAll, schedule, lengthOf, wireArea, radiusOf,
+  return {ducts, network, routeWire, routeAll, schedule, lengthOf, wireArea, radiusOf, diameterOf,
     classOf, isDuct, simplify};
 })();
 

@@ -110,6 +110,8 @@ const RailEditor = (() => {
       <label>Марка провода<input name="mark" maxlength="40" placeholder="ПуГВ, ВВГнг"></label></div>
       <div class="pair"><label>Длина, м<input name="length" type="number" step="any" min="0.01" max="500"></label>
       <label class="mount-check"><input name="locked" type="checkbox"> Зафиксировать</label></div>
+      <label class="mount-check"><input name="labelLock" type="checkbox"> Подпись закреплена</label>
+      <button type="button" data-act="label-reset">Вернуть подпись</button>
       <div class="group"><button>Применить</button><button type="button" data-act="wire-via">Точка трассы</button>
       <button type="button" data-act="wire-delete">Удалить провод</button><button type="button" data-act="wire-show">Соединения аппарата</button></div>
       <p class="fine" data-wire-status></p></div></form>
@@ -200,7 +202,7 @@ const RailEditor = (() => {
     const canvas = q('svg'), g = M.geometry;
     let history = M.history(M.validate(initial)), selected, drag, mode='layout', view={x:0,y:0,k:1};
     let saving = false, saved=history.now, animationTimer, portStart, wireId, addingVia=false, proposed;
-    let inletId, pendingCore, collapsedBoards=new Set(), projectId=options.projectId, autosaveTimer, clipDevice;
+    let inletId, pendingCore, startInletCore, collapsedBoards=new Set(), projectId=options.projectId, autosaveTimer, clipDevice;
     let lastRoutesProject, cachedRoutes, partPage=0, planned, fontsLoaded, autoSheet;
     const routes=()=>{if(lastRoutesProject!==project()){lastRoutesProject=project();cachedRoutes=R.routes(project());}return cachedRoutes;};
     const dirty=()=>!demo&&JSON.stringify(saved)!==JSON.stringify(history.now);
@@ -258,13 +260,16 @@ const RailEditor = (() => {
       } catch { fontsLoaded=null; }
       return fontsLoaded;
     }
-    function connectInletCore(inletId,core,deviceId,pin){
+    function connectInletCore(inletId,core,deviceId,pin,extra={}){
       const index=(project().inlets||[]).findIndex(item=>item.id===inletId);
       if(index<0) return;
       const inlet=project().inlets[index];
+      const previous=(inlet.connections||[]).find(item=>item.core===core)||{};
       const target=pin||StudioInlet.freePin(project(),deviceId,inlet);
       commit(pr=>M.setInlet(pr,{connections:[...(inlet.connections||[]).filter(item=>item.core!==core),
-        {core,device:deviceId,pin:target}]},index),'Жила '+core+' подключена к '+describeEndpoint({device:deviceId,pin:target})+'.');
+        {core,device:deviceId,pin:target,section:previous.section,calcMode:previous.calcMode,
+          mark:previous.mark,material:previous.material,color:previous.color,...extra}].filter(item=>item.device)},index),
+        'Жила '+core+' подключена к '+describeEndpoint({device:deviceId,pin:target})+'.');
     }
 
     function renderInlet(){
@@ -314,7 +319,22 @@ const RailEditor = (() => {
           section.onchange=()=>{if(!section.reportValidity())return;
             commit(pr=>M.editInletConnection(pr,inlet.id,core.name,{section:section.valueAsNumber,calcMode:'manual'}),'Сечение жилы изменено.');};
           const to=html('span',connection?describeEndpoint(connection):'не подключена','fine');
-          row.append(badge,select,section,html('span','мм²','fine'),mode,to);
+          // Марка, материал и цвет жилы: ручной выбор проводника ввода.
+          const mark=html('input');
+          mark.placeholder='Марка';mark.maxLength=40;mark.value=connection?.mark||'';
+          mark.setAttribute('aria-label','Марка жилы '+core.name);
+          mark.onchange=()=>{if(!connection)return;commit(pr=>M.editInletConnection(pr,inlet.id,core.name,{mark:mark.value||undefined}),'Марка жилы изменена.');};
+          const metal=html('select');
+          metal.add(new Option('Медь','copper'));metal.add(new Option('Алюминий','aluminium'));
+          metal.value=connection?.material||'copper';metal.disabled=!connection;
+          metal.setAttribute('aria-label','Материал жилы '+core.name);
+          metal.onchange=()=>{if(!connection)return;commit(pr=>M.editInletConnection(pr,inlet.id,core.name,{material:metal.value}),'Материал жилы изменён.');};
+          const color=html('select');
+          for(const key of Object.keys(M.wireColors))color.add(new Option(key,key));
+          color.value=connection?.color||'blue';color.disabled=!connection;
+          color.setAttribute('aria-label','Цвет жилы '+core.name);
+          color.onchange=()=>{if(!connection)return;commit(pr=>M.editInletConnection(pr,inlet.id,core.name,{color:color.value}),'Цвет жилы изменён.');};
+          row.append(badge,select,section,html('span','мм²','fine'),mode,mark,metal,color,to);
           table.append(row);
         }
         const move=html('div',undefined,'group inlet-move');
@@ -986,6 +1006,7 @@ const RailEditor = (() => {
       f('phase').value = link.phase || ''; f('color').value = link.color || Object.keys(M.wireColors)[0];
       f('mark').value = link.mark || ''; f('length').value = link.length ?? '';
       f('locked').checked = !!link.locked;
+      f('labelLock').checked = link && project().wireLabels?.[link.id]?.locked === true;
     }
     wireForm.onsubmit = e => {
       e.preventDefault();
@@ -997,7 +1018,19 @@ const RailEditor = (() => {
         mark:field('mark').value || undefined, locked:field('locked').checked};
       if (field('section').value !== '') patch.section = Number(field('section').value);
       if (field('length').value !== '') patch.length = Number(field('length').value);
-      try { commit(pr => M.editLink(pr, link.id, patch), 'Свойства провода сохранены.'); fillWireForm(); }
+      try {
+        commit(pr => {
+          let next = M.editLink(pr, link.id, patch);
+          next = M.moveWireLabel(next, next.id, link.id, {locked:field('labelLock').checked});
+          return next;
+        }, 'Свойства провода сохранены.');
+        fillWireForm();
+      }
+      catch (error) { q('wire-status').textContent = error.message; }
+    };
+    action('label-reset').onclick = () => {
+      if (!wireId) return;
+      try { commit(pr => M.resetWireLabel(pr, pr.id, wireId), 'Подпись возвращена на автоматическое место.'); fillWireForm(); }
       catch (error) { q('wire-status').textContent = error.message; }
     };
     action('wire-via').onclick = () => { if (wireId) beginRoute(wireId); };
@@ -1545,7 +1578,7 @@ const RailEditor = (() => {
       try{
         const p=project(), board=M.boardOf(p,p.id)||p;
         const result=StudioDuctRoute.routeAll(board,{});
-        const rows=StudioDuctRoute.schedule(board,result,{marginPercent:10,reserveMm:150});
+        const rows=StudioDuctRoute.schedule(board,result,board.wireOptions||{marginPercent:10,reserveMm:150});
         download('reika-schedule.csv',csv([['Маркировка','Марка','Сечение, мм²','Цвет','Фаза',
           'Откуда','Контакт','Куда','Контакт','Трасса, мм','С запасом, м','Класс','Зафиксирован'],
           ...rows.map(row=>[row.tag,row.mark,row.section??'',row.color,row.phase,
@@ -1742,6 +1775,17 @@ const RailEditor = (() => {
       const coreHit=e.target.closest('[data-inlet-core]');
       if(coreHit&&mode!=='diagram'){
         const target=JSON.parse(coreHit.dataset.inletCore);
+        // Обратное направление: сначала выбран контакт аппарата — жила ввода становится вторым концом.
+        if(portStart){
+          const start=portStart;portStart=undefined;
+          if(start.device) connectInletCore(target.inlet,target.core,start.device,start.pin);
+          else status('Начните с контакта аппарата или клеммы.');
+          draw();return;
+        }
+        if(startInletCore&&startInletCore.inlet!==target.inlet){
+          status('Выберите жилу другого ввода: объединять вводы нельзя.');
+        }
+        startInletCore=target;
         pendingCore=target;inletId=target.inlet;
         status('Контакт '+target.core+' выбран. Щёлкните аппарат на рейке, чтобы подключить жилу.');
         draw();return;
@@ -1765,6 +1809,18 @@ const RailEditor = (() => {
         fillWireForm();
         draw();
         return;
+      }
+
+      // Подпись проводника: перетаскивание мышью, замок запрещает сдвиг при экспорте.
+      const labelHit=mode==='diagram'?e.target.closest('[data-line-label]'):null;
+      if(labelHit){
+        const id=labelHit.dataset.lineLabel;
+        const layout=StudioLine.layout(project());
+        const label=StudioLabels.ofProject(project(),layout).find(item=>item.wireId===id);
+        if(label){
+          drag={pointer:e.pointerId,origin:point(e),label,moved:false};
+          selected=id;canvas.setPointerCapture(e.pointerId);return;
+        }
       }
 
       const lineId=mode==='diagram'?e.target.closest('[data-line-node]')?.dataset.lineNode:null;
@@ -1803,6 +1859,10 @@ const RailEditor = (() => {
         drag.delta={x:Math.round(dx/view.k),y:Math.round(dy/view.k)};
         const group=canvas.querySelector('[data-line-node="'+drag.line.id+'"]');
         group?.setAttribute('transform',`translate(${drag.delta.x} ${drag.delta.y})`);
+      } else if(drag.label&&drag.moved) {
+        drag.delta={x:dx/view.k,y:dy/view.k};
+        const text=canvas.querySelector('[data-line-label="'+drag.label.wireId+'"]');
+        text?.setAttribute('transform',`translate(${drag.delta.x} ${drag.delta.y})`);
       } else if(drag.inletBlock&&drag.moved) {
         const group=canvas.querySelector('[data-inlet-block="'+drag.inletBlock.inlet.id+'"]');
         group?.setAttribute('transform',`translate(${dx/view.k} ${dy/view.k})`);
@@ -1818,6 +1878,18 @@ const RailEditor = (() => {
     canvas.onpointerup=e=>{
       if(drag?.pointer!==e.pointerId) return;
       const current=drag;drag=null;
+      if(current.label){
+        const delta=current.delta||{x:0,y:0};
+        if(Math.hypot(delta.x,delta.y)>2){
+          const id=current.label.wireId;
+          try {
+            commit(pr=>M.moveWireLabel(pr,pr.id,id,{
+              dx:Math.round(current.label.dx+delta.x),dy:Math.round(current.label.dy+delta.y)}),
+              'Подпись проводника перемещена.');
+          } catch(error){ status(error.message); }
+        }
+        return;
+      }
       if(current.psBoard){
         const moved=Math.hypot(point(e).x-current.origin.x,point(e).y-current.origin.y)>4;
         if(moved){
