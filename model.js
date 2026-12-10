@@ -984,11 +984,11 @@ const H = typeof module === 'undefined' ? StudioHardware : require('./hardware.j
     const mounting = (type, x, y, w, h, label) => ({id:'mount-' + type + '-' + x + '-' + y, type, x, y, w, h, rotation:0, label});
     p = validate({...p, mountings:[
       mounting('backPanel', 20, 20, 560, 700, 'Монтажная панель'),
-      mounting('dinRail', 30, 70, 520, 35, 'Рейка 1'),
-      mounting('dinRail', 30, 190, 520, 35, 'Рейка 2'),
-      mounting('dinRail', 30, 310, 520, 35, 'Рейка 3'),
-      mounting('duct60', 30, 130, 520, 40, 'Канал над рейкой 2'),
-      mounting('duct40', 30, 250, 520, 30, 'Канал над рейкой 3'),
+      mounting('dinRail', 30, 80, 520, 35, 'Рейка 1'),
+      mounting('dinRail', 30, 200, 520, 35, 'Рейка 2'),
+      mounting('dinRail', 30, 320, 520, 35, 'Рейка 3'),
+      mounting('duct60', 30, 140, 520, 40, 'Канал над рейкой 2'),
+      mounting('duct40', 30, 260, 520, 30, 'Канал над рейкой 3'),
       mounting('busN', 30, 700, 180, 12, 'Шина N'),
       mounting('busPE', 250, 700, 180, 12, 'Шина PE'),
       mounting('terminal', 470, 660, 7, 60, 'Клемма ввода'),

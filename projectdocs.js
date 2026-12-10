@@ -487,7 +487,7 @@ const StudioDocs = (() => {
     const page = blank('ФИЗИЧЕСКАЯ КОМПОНОВКА · ' + board.designation + ' · ' +
       dims.width + '×' + dims.height + '×' + dims.depth + ' мм', board, fonts);
     const area = {x:paper.margin + 10, y:110, width:paper.width - 2 * paper.margin - 20,
-      height:paper.height - 110 - 150};
+      height:paper.height - 110 - 190};
     const scale = Math.min(area.width / dims.width, area.height / dims.height);
     const ox = area.x, oy = area.y;
     page.line(ox, oy, ox + dims.width * scale, oy, {color:'0.13 0.2 0.24', width:1.2});
@@ -508,21 +508,22 @@ const StudioDocs = (() => {
       if (w > 30) page.label(ox + item.x * scale + 2, oy + item.y * scale + 8, 5.5,
         (item.label || spec.name).slice(0, 28), {color:'0.16 0.24 0.22'});
     }
-    const offsetY = Math.max(0, (dims.height - (board.rows.length * 110 + 80)) / 2);
+    const offsetY = Math.max(0, (dims.height - (board.rows.length * 120 + 80)) / 2);
     for (const device of board.devices) {
       const spec = M.catalog.devices[device.part] || {width:1};
-      const x = 20 + device.slot * 17.5, y = 80 + offsetY + device.row * 110;
+      const x = 20 + device.slot * 17.5, y = 80 + offsetY + device.row * 120;
       const w = Math.max(17.5, spec.width * 17.5) * scale, h = 90 * scale;
       page.fillRect(ox + x * scale, oy + y * scale, w, h, {rgb:[0.93, 0.95, 0.94]});
       page.line(ox + x * scale, oy + y * scale, ox + x * scale + w, oy + y * scale,
         {color:'0.35 0.45 0.42', width:.4});
       page.label(ox + x * scale + 1.5, oy + y * scale + 8, 5, device.tag, {color:'0.16 0.24 0.22'});
     }
-    page.label(area.x, area.y + dims.height * scale + 14, 7,
-      'Размеры в миллиметрах. Элементы типовые: точные размеры и крепление уточняйте по паспорту. Масштаб 1:' +
-        Math.round(1 / scale * 10) / 10, {color:'0.4 0.45 0.42'});
+    E.internals.wrap(page, 'Размеры в миллиметрах. Элементы типовые: точные размеры и крепление уточняйте по паспорту. ' +
+      'Масштаб 1:' + Math.round(1 / scale * 10) / 10, paper.width - 2 * paper.margin, 7)
+      .forEach((text, index) => page.label(area.x, area.y + dims.height * scale + 14 + index * 10, 7, text,
+        {color:'0.4 0.45 0.42'}));
     const warnings = H.audit(mounts, box);
-    page.label(area.x, area.y + dims.height * scale + 26, 6.5,
+    page.label(area.x, area.y + dims.height * scale + 36, 6.5,
       warnings.length ? 'Замечания: ' + warnings.slice(0, 3).map(item => item.text).join('; ')
         : 'Наложений и выходов за корпус нет.', {color:warnings.length ? '0.64 0.15 0.17' : '0.2 0.45 0.32'});
     return page;

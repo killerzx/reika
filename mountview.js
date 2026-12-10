@@ -147,11 +147,11 @@ const StudioMountView = (() => {
       const heatBoard = heatData?.boards.find(item => item.board.id === board.id);
       // Аппараты: физические блоки на рейках.
       const boxMap = new Map();
-      const offsetY = Math.max(0, (box.height - (board.rows.length * 110 + 80)) / 2);
+      const offsetY = Math.max(0, (box.height - (board.rows.length * 120 + 80)) / 2);
       const devices = [];
       for (const device of board.devices) {
         const spec = M.catalog.devices[device.part] || {width:1};
-        const x = 20 + device.slot * 17.5, y = 80 + offsetY + device.row * 110;
+        const x = 20 + device.slot * 17.5, y = 80 + offsetY + device.row * 120;
         const width = Math.max(17.5, spec.width * 17.5);
         devices.push({device, x, y, width, height:90});
       }
