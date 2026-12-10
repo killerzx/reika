@@ -1,13 +1,31 @@
 <!doctype html>
-<html lang="ru"><head><base href="/">
+<html lang="ru"><head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Рейка — проектирование электрощитов</title>
+<title>Мануал — Рейка PRO</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%230f6658'/%3E%3Cpath d='M8 8h16v4H8zM8 14h16v4H8zM8 20h10v4H8z' fill='%23fff'/%3E%3C/svg%3E">
-<link rel="stylesheet" href="style.css?v=20261210-1520">
-<script defer src="catalog.js?v=20261210-1520"></script><script defer src="hardware.js?v=20261210-1520"></script><script defer src="model.js?v=20261210-1520"></script><script defer src="engineering.js?v=20261210-1520"></script><script defer src="multi.js?v=20261210-1520"></script><script defer src="routing.js?v=20261210-1520"></script><script defer src="placement.js?v=20261210-1520"></script><script defer src="ductroute.js?v=20261210-1520"></script><script defer src="vectors.js?v=20261210-1520"></script><script defer src="sheet.js?v=20261210-1520"></script><script defer src="ugo.js?v=20261210-1520"></script><script defer src="linediagram.js?v=20261210-1520"></script><script defer src="labels.js?v=20261210-1520"></script><script defer src="overlap.js?v=20261210-1520"></script><script defer src="inlet.js?v=20261210-1520"></script><script defer src="qrcode.js?v=20261210-1520"></script><script defer src="exports.js?v=20261210-1520"></script><script defer src="projectscheme.js?v=20261210-1520"></script><script defer src="storage.js?v=20261210-1520"></script><script defer src="shortcircuit.js?v=20261210-1520"></script><script defer src="selectivity.js?v=20261210-1520"></script><script defer src="thermal.js?v=20261210-1520"></script><script defer src="projectdocs.js?v=20261210-1520"></script><script defer src="mountview.js?v=20261210-1520"></script><script defer src="assistant.js?v=20261210-1520"></script><script defer src="editor.js?v=20261210-1520"></script><script defer src="site.js?v=20261210-1520"></script><script defer src="support.js?v=20261210-1520"></script>
+<link rel="stylesheet" href="manual.css">
+<meta name="reika-build" content="20261210-1530">
+<script defer src="data.js"></script>
+<script defer src="manual.js"></script>
 </head><body>
-<header class="site-header"><a class="brand" href="#home"><span>▥</span> Рейка</a>
-<nav aria-label="Основная навигация"><a href="#demo">Демо</a><a href="/manual/">Мануал</a><a href="#catalog">Каталог</a><a href="#docs">Документация</a><a href="#pricing">Тарифы</a><a class="button" href="#account">Мои проекты</a></nav></header>
-<main id="page"></main>
-<footer><span>Рейка</span><a href="#docs">Документация</a><a href="#pricing">Тарифы</a></footer>
+<header class="m-header">
+  <a class="m-brand" href="/">▥ Рейка PRO · Мануал</a>
+  <nav class="m-nav">
+    <a href="/demo/house/">Демо</a>
+    <a href="/local/">Редактор</a>
+    <a href="reika-manual.pdf" download>Скачать PDF</a>
+    <button type="button" id="print-button">Печать</button>
+  </nav>
+</header>
+<div class="m-searchbar">
+  <label class="m-search"><span>Поиск по руководству</span>
+    <input id="manual-search" type="search" placeholder="сечение, клеммник, перемычка, ввод, УЗО, печать…" autocomplete="off">
+  </label>
+  <p class="m-version" id="manual-version"></p>
+</div>
+<div class="m-layout">
+  <aside class="m-side" id="manual-toc" aria-label="Оглавление"></aside>
+  <main class="m-main" id="manual-content"></main>
+</div>
+<footer class="m-footer"><span>Рейка PRO · руководство пользователя</span><span>Сборка <b id="footer-build"></b></span></footer>
 </body></html>
