@@ -31,7 +31,7 @@ const RailEditor = (() => {
       <div class="editor-head"><div><p class="eyebrow">${demo?'Интерактивная демонстрация':'Рабочее пространство'}</p><h1 data-title></h1></div>
       <div class="group"><button data-act="undo" aria-label="Отменить">↶</button><button data-act="redo" aria-label="Повторить">↷</button>
       <button data-act="new">Новый проект</button><button data-act="import">Импорт</button><input data-file type="file" accept=".json,application/json" hidden>
-      <details class="export-menu"><summary>Экспорт</summary><div class="group"><button data-act="json">JSON</button><button data-act="pdf">PDF щита</button><button data-act="pdf-full">PDF проекта</button><select data-format aria-label="Формат листа"><option value="A4">A4</option><option value="A3">A3</option><option value="A2">A2</option><option value="A1">A1</option><option value="A0">A0</option></select><button data-act="pdf-preview">Просмотр PDF</button><button data-act="svg">SVG</button><button data-act="dxf">DXF</button><button data-act="xlsx">XLSX</button></div></details><details class="export-menu" data-act="history-menu"><summary>История</summary><div class="menu-body" data-history></div></details>
+      <details class="export-menu"><summary>Экспорт</summary><div class="group"><button data-act="json">JSON</button><button data-act="pdf">PDF щита</button><button data-act="pdf-full">PDF проекта</button><select data-format aria-label="Формат листа"><option value="A4">A4</option><option value="A3">A3</option><option value="A2">A2</option><option value="A1">A1</option><option value="A0">A0</option></select><button data-act="pdf-preview">Просмотр PDF</button><button data-act="svg">SVG</button><button data-act="schedule-csv">Ведомость проводов CSV</button><button data-act="dxf">DXF</button><button data-act="xlsx">XLSX</button></div></details><details class="export-menu" data-act="history-menu"><summary>История</summary><div class="menu-body" data-history></div></details>
       <details class="export-menu" data-act="share-menu"><summary>Ссылка</summary><div class="menu-body" data-share></div></details><button data-act="print">Печать / PDF</button><button class="primary" data-act="save">Сохранить</button></div></div>
       <p class="editor-status" role="status" data-status></p>
       <div class="editor-grid"><aside class="editor-side"><h2>Добавить аппарат</h2><label>Производитель<select data-brand><option value="">Все производители</option></select></label><input data-filter aria-label="Поиск оборудования" placeholder="Поиск по названию или артикулу"><div data-parts class="parts"></div>      <div class="group list-pages" data-part-pages></div><button data-act="catalog" type="button">Открыть каталог…</button></aside>
@@ -52,6 +52,7 @@ const RailEditor = (() => {
       <button data-act="board-connect">Соединить щиты</button>
       <button data-act="scheme">Схема проекта</button>
       <button data-act="mount">Физическая компоновка</button>
+      <button data-act="overlap-scheme">Наложения схемы</button>
       <button data-act="expand-all">Развернуть все</button>
       <button data-act="collapse-all">Свернуть все</button>
       <button data-act="project-check">Проверить проект</button>
@@ -1412,6 +1413,18 @@ const RailEditor = (() => {
       StudioMountView.open(project(),{boardId:project().id,
         onChange:next=>{ try{ commit(()=>next,'Физическая компоновка обновлена.'); }catch(error){ status(error.message); } }});
     };
+    action('overlap-scheme').onclick=()=>{
+      if (typeof StudioOverlap==='undefined'){status('Модуль проверки наложений не загружен.');return;}
+      try{
+        const result=StudioOverlap.solve(project());
+        if(result.actions.length){
+          commit(()=>result.board,'Проверка схемы: '+result.actions.join(' '));
+        } else {
+          status(result.fixed?'Наложений нет. '+result.report.text:'Остались замечания: '
+            +result.report.issues.filter(item=>item.level==='critical').slice(0,3).map(item=>item.text).join('; '));
+        }
+      }catch(error){ status(error.message); }
+    };
     action('scheme').onclick=()=>{
       mode='scheme';addingVia=false;portStart=undefined;pendingCore=undefined;
       canvas.hidden=false;q('hint').hidden=false;q('records').classList.remove('focused');
@@ -1526,6 +1539,20 @@ const RailEditor = (() => {
       download('reika.csv',csv([['Маркировка','Аппарат','Производитель','Артикул','Модулей','Количество'],
         ...M.bom(p).map(item=>[item.tags.join(', '),item.name,item.brand,item.sku,item.width,item.quantity]),
         ...(p.inlets||(p.inlet?[p.inlet]:[])).map(inlet=>[inlet.title,'Кабель '+inlet.cable.mark+' '+inlet.cable.cores+'×'+String(inlet.cable.section).replace('.',',')+' мм² · '+inlet.system,'','','','1'])]),'text/csv;charset=utf-8');
+    };
+    action('schedule-csv').onclick=()=>{
+      if (typeof StudioDuctRoute==='undefined'){status('Модуль трассировки не загружен.');return;}
+      try{
+        const p=project(), board=M.boardOf(p,p.id)||p;
+        const result=StudioDuctRoute.routeAll(board,{});
+        const rows=StudioDuctRoute.schedule(board,result,{marginPercent:10,reserveMm:150});
+        download('reika-schedule.csv',csv([['Маркировка','Марка','Сечение, мм²','Цвет','Фаза',
+          'Откуда','Контакт','Куда','Контакт','Трасса, мм','С запасом, м','Класс','Зафиксирован'],
+          ...rows.map(row=>[row.tag,row.mark,row.section??'',row.color,row.phase,
+            row.from,row.fromPin,row.to,row.toPin,row.routeMm,row.totalM,row.klass,row.locked?'да':'нет'])]),
+          'text/csv;charset=utf-8');
+        status('Ведомость проводов: '+rows.length+' строк, длина по трассам и технологический запас 10 %. Непроложенных: '+result.unresolved.length+'.');
+      }catch(error){ status(error.message); }
     };
     action('wire-csv').onclick=()=>{
       const p=project(), tags=new Map(p.devices.map(d=>[d.id,d.tag]));

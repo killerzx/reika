@@ -15,6 +15,9 @@ const StudioDocs = (() => {
   const SEL = typeof module === 'undefined' ? StudioSelectivity : require('./selectivity.js');
   const TH = typeof module === 'undefined' ? StudioThermal : require('./thermal.js');
   const H = typeof module === 'undefined' ? StudioHardware : require('./hardware.js');
+  const PL = typeof module === 'undefined' ? StudioPlacement : require('./placement.js');
+  const DR = typeof module === 'undefined' ? StudioDuctRoute : require('./ductroute.js');
+  const OV = typeof module === 'undefined' ? StudioOverlap : require('./overlap.js');
   const MM = 72 / 25.4;
   const sizes = Object.freeze({A4:[297,210],A3:[420,297],A2:[594,420],A1:[841,594],A0:[1189,841]});
   const paper = E.internals.paper;
@@ -443,6 +446,19 @@ const StudioDocs = (() => {
     rows.push(['Проект', 'Циклические соединения щитов', U.cycles(p).length ? 'Не выполнено' : 'Выполнено',
       U.cycles(p).length ? 'Найден цикл' : 'Циклов нет']);
     for (const board of M.allBoards(p)) {
+      const scheme = OV.analyze(board);
+      rows.push([board.designation, 'Наложения на однолинейной схеме',
+        scheme.counts.critical ? 'Не выполнено' : 'Выполнено',
+        'Критичных: ' + scheme.counts.critical + ', предупреждений: ' + scheme.counts.warning +
+          '; формат ' + scheme.format + ', масштаб 1:' + scheme.scale +
+          (scheme.issues.length ? '; ' + scheme.issues.slice(0, 2).map(item => item.text).join('; ') : '')]);
+      const wire = DR.routeAll(board);
+      rows.push([board.designation, 'Автоматическая прокладка проводов',
+        !(board.links || []).length ? 'Нет связей' : wire.unresolved.length ? 'Не выполнено' : 'Выполнено',
+        'Проводов: ' + (board.links || []).length + '; по трассам: ' + wire.routes.length +
+          '; непроложено: ' + wire.unresolved.length + '; трассы — эскизные, каналы типовые']);
+    }
+    for (const board of M.allBoards(p)) {
       const missing = M.inletCores(board).filter(core => !(board.inlets || []).flatMap(inlet => inlet.connections || [])
         .some(connection => connection.core === core.name));
       rows.push([board.designation, 'Физический ввод и контакты жил',
@@ -508,15 +524,25 @@ const StudioDocs = (() => {
       if (w > 30) page.label(ox + item.x * scale + 2, oy + item.y * scale + 8, 5.5,
         (item.label || spec.name).slice(0, 28), {color:'0.16 0.24 0.22'});
     }
-    const offsetY = Math.max(0, (dims.height - (board.rows.length * 120 + 80)) / 2);
+    // Аппараты стоят по физическим координатам в миллиметрах.
     for (const device of board.devices) {
       const spec = M.catalog.devices[device.part] || {width:1};
-      const x = 20 + device.slot * 17.5, y = 80 + offsetY + device.row * 120;
-      const w = Math.max(17.5, spec.width * 17.5) * scale, h = 90 * scale;
-      page.fillRect(ox + x * scale, oy + y * scale, w, h, {rgb:[0.93, 0.95, 0.94]});
-      page.line(ox + x * scale, oy + y * scale, ox + x * scale + w, oy + y * scale,
+      const rect = PL.ofBoard(board, device, spec);
+      const w = rect.w * scale, h = rect.h * scale;
+      page.fillRect(ox + rect.x * scale, oy + rect.y * scale, w, h, {rgb:[0.93, 0.95, 0.94]});
+      page.line(ox + rect.x * scale, oy + rect.y * scale, ox + rect.x * scale + w, oy + rect.y * scale,
         {color:'0.35 0.45 0.42', width:.4});
-      page.label(ox + x * scale + 1.5, oy + y * scale + 8, 5, device.tag, {color:'0.16 0.24 0.22'});
+      if (w > 9) page.label(ox + rect.x * scale + 1.5, oy + rect.y * scale + 8, 5, device.tag,
+        {color:'0.16 0.24 0.22'});
+    }
+    // Проводники по автоматическим трассам через кабельные каналы.
+    const wiring = DR.routeAll(board);
+    for (const route of wiring.routes) {
+      for (let index = 1; index < route.points.length; index++) {
+        const a = route.points[index - 1], b = route.points[index];
+        page.line(ox + a.x * scale, oy + a.y * scale, ox + b.x * scale, oy + b.y * scale,
+          {color:route.klass === 'power' ? '0.1 0.3 0.55' : '0.3 0.45 0.25', width:.7});
+      }
     }
     E.internals.wrap(page, 'Размеры в миллиметрах. Элементы типовые: точные размеры и крепление уточняйте по паспорту. ' +
       'Масштаб 1:' + Math.round(1 / scale * 10) / 10, paper.width - 2 * paper.margin, 7)
@@ -528,6 +554,28 @@ const StudioDocs = (() => {
         : 'Наложений и выходов за корпус нет.', {color:warnings.length ? '0.64 0.15 0.17' : '0.2 0.45 0.32'});
     return page;
   }
+  // Ведомость проводов: марка, сечение, цвет, длина по трассе и контакты.
+  function wireSchedule(board, fonts) {
+    const result = DR.routeAll(board);
+    if (!result.routes.length) return [];
+    const rows = [['Маркировка','Марка','мм²','Цвет','Фаза','Откуда','Контакт','Куда','Контакт',
+      'Трасса, мм','С запасом, м','Класс','Маршрут']];
+    const catalog = M.catalog;
+    const byId = new Map((board.devices || []).map(device => [device.id, device]));
+    for (const row of DR.schedule(board, result, {marginPercent:10, reserveMm:150})) {
+      void catalog;
+      rows.push([row.tag, row.mark, row.section ?? '—', row.color, row.phase || '—',
+        row.from, row.fromPin, row.to, row.toPin, row.routeMm, row.totalM, row.klass,
+        row.locked ? 'Зафиксирован' : 'Автоматический']);
+    }
+    void byId;
+    return tablePages(board, 'ВЕДОМОСТЬ ПРОВОДОВ · ' + board.designation,
+      [['Маркировка',52],['Марка',62],['мм²',22],['Цвет',34],['Фаза',26],['Откуда',46],['Контакт',32],
+        ['Куда',46],['Контакт',32],['Трасса',40],['Запас',40],['Класс',38],['Маршрут',58]],
+      rows.slice(1), 'Длина — по построенным трассам через кабельные каналы с технологическим запасом 10 % ' +
+        'и запасом на разделку 150 мм. Каналы типовые: проверьте по паспорту корпуса.', fonts);
+  }
+
   const MOUNT_COLORS = Object.freeze({'Рейки':'#d8e2df','Панели':'#e8e2d4','Каналы':'#e2e8f0','Шины':'#f0d9b0',
     'Клеммы':'#d9e8d4','Блоки':'#d6e0ee','Вводы':'#e7d6e4','Вентиляция':'#d4e8ea','Климат':'#f3d2c4',
     'Дверь':'#e0d9f0','Заглушки':'#e8e8e8','Крепления':'#e0e6e8'});
@@ -622,7 +670,8 @@ const StudioDocs = (() => {
         row.ik ? row.ik.toFixed(2) : '—',
         row.checks.find(item => item.name === 'Зона сверхтока')?.level === 'ok' ? 'Да' : 'Нет',
         row.checks.find(item => item.name === 'Перегрузка')?.level === 'ok' ? 'Да' : 'Нет',
-        row.status === 'full' ? 'Полная (каскад)' : row.status === 'partial' ? 'Частичная до Ik'
+        row.cascade ? 'Каскадирование' + (row.status === 'nodata' ? '; нет Icn' : '')
+          : row.status === 'full' ? 'Полная (таблица)' : row.status === 'partial' ? 'Частичная до Ik'
           : row.status === 'nodata' ? 'Недостаточно данных' : 'Не подтверждена']);
     }
     const pairs = tablePages(p, 'СЕЛЕКТИВНОСТЬ ПОСЛЕДОВАТЕЛЬНЫХ АППАРАТОВ',
@@ -736,6 +785,7 @@ const StudioDocs = (() => {
       pages.push(layout);
       const physical = mountPage(board, fonts);
       if (physical) pages.push(physical);
+      pages.push(...wireSchedule(board, fonts));
       const wiring = blank('СХЕМА СОЕДИНЕНИЙ · ' + board.designation, board, fonts);
       boardScheme(wiring, board, {x:area.x, y:96, width:area.width, height:area.height - 66},
         {connections:true});

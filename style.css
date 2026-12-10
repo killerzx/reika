@@ -248,6 +248,55 @@ output:empty{display:none}
 .mount-audit-item.ok{background:#eaf6ee;color:#20583c}
 @media (max-width:1100px){.mount-body{grid-template-columns:210px 1fr}.mount-props{display:none}}
 
+/* Единое рабочее место щита */
+.unified-window{width:min(1680px,100%);height:min(96vh,1100px)}
+.unified-head{align-items:flex-start}
+.unified-head .unified-tools{gap:6px;justify-content:flex-end}
+.unified-head .unified-tools button{font-size:12px;padding:6px 9px}
+.unified-body{display:grid;grid-template-columns:300px minmax(0,1fr) 320px;min-height:0;flex:1;overflow:hidden}
+.unified-left,.unified-right{background:#fff;overflow:auto;padding:12px 14px;min-width:0}
+.unified-left{border-right:1px solid #dbe4e1}
+.unified-right{border-left:1px solid #dbe4e1}
+.unified-left label,.unified-right label{display:block;font-size:12px;color:#3a524c;margin-bottom:8px}
+.unified-left input,.unified-left select,.unified-right input,.unified-right select{width:100%;padding:6px 8px;border:1px solid #c6d3cf;border-radius:7px;background:#fbfdfc;font:inherit;font-size:13px}
+.panel-tabs{display:flex;gap:4px;margin-bottom:10px}
+.panel-tabs button{flex:1;font-size:12px;padding:6px 4px}
+.panel-tabs button[aria-pressed="true"]{background:#0f6658;color:#fff;border-color:#0f6658}
+.catalog-list{display:flex;flex-direction:column;gap:6px;margin-top:8px}
+.catalog-card{border:1px solid #dce6e3;border-radius:9px;padding:8px 9px;background:#fbfdfc}
+.catalog-card strong{font-size:13px;color:#173832;display:block}
+.catalog-card p{margin:2px 0}
+.catalog-card button.small,.small{font-size:11px;padding:4px 7px;margin-top:4px}
+.unified-stage{display:flex;flex-direction:column;min-width:0;min-height:0;background:#eef3f1}
+.stage-tools{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:8px 12px;border-bottom:1px solid #dbe4e1;background:#f7faf9;font-size:12px}
+.stage-tools label{display:flex;align-items:center;gap:5px;margin:0;font-size:12px}
+.stage-tools select{width:auto}
+.stage-scroll{flex:1;overflow:auto;min-height:0;padding:6px;display:flex}
+.stage-scroll svg{flex:1;width:100%;height:100%;min-height:520px;display:block;touch-action:none;background:#f4f7f6;transform-origin:top left}
+.unified-stage .fine{margin:6px 12px;font-size:12px;color:#5b6f69}
+.mount-message{margin:0 12px 8px;font-size:12px;color:#8a4b12;min-height:16px}
+.unified-bottom{border-top:1px solid #d8e2de;background:#fbfdfc;max-height:210px;display:flex;flex-direction:column;min-height:0}
+.unified-bottom .bottom-head{display:flex;justify-content:space-between;align-items:center;padding:6px 14px;border-bottom:1px solid #e2ebe8}
+.unified-bottom h3{margin:0;font-size:13px}
+.unified-bottom .bottom-head button{font-size:11px;padding:3px 7px}
+.unified-bottom .bottom-body{overflow:auto;padding:8px 14px;display:flex;flex-direction:column;gap:4px}
+.is-collapsed .unified-bottom{max-height:34px}
+.is-collapsed .unified-bottom .bottom-body{display:none}
+.mount-overlay.is-full{padding:0}
+.mount-overlay.is-full .unified-window{width:100%;height:100%;border-radius:0;max-width:none;max-height:none}
+.spec-list{display:grid;grid-template-columns:92px 1fr;gap:3px 8px;font-size:12px;margin:6px 0 12px}
+.spec-list dt{color:#5b6f69}
+.spec-list dd{margin:0;color:#173832}
+table.mini{width:100%;border-collapse:collapse;font-size:11px;margin-bottom:8px}
+table.mini th,table.mini td{border-bottom:1px solid #e2ebe8;padding:3px 4px;text-align:left}
+.tree{display:flex;flex-direction:column;gap:5px}
+.tree-row{text-align:left;font-size:12px;padding:7px 8px;border:1px solid #dce6e3;border-radius:8px;background:#fbfdfc}
+.tree-row.active{border-color:#0f6658;background:#eaf6f1;font-weight:600}
+.align-grid{display:grid;grid-template-columns:1fr 1fr 1fr;gap:4px;margin:8px 0}
+.align-grid button{font-size:11px;padding:5px 4px}
+@media (max-width:1280px){.unified-body{grid-template-columns:260px minmax(0,1fr) 290px}}
+@media (max-width:1000px){.unified-body{grid-template-columns:230px minmax(0,1fr)}.unified-right{display:none}}
+
 .sel-dialog{width:min(1300px,96vw);border:none;border-radius:14px;padding:16px 18px;box-shadow:0 24px 60px rgba(0,0,0,.3)}
 .sel-dialog::backdrop{background:rgba(16,28,26,.5)}
 .sel-full-head{display:flex;justify-content:space-between;align-items:center;gap:12px}

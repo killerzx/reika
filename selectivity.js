@@ -92,14 +92,28 @@ const StudioSelectivity = (() => {
     const level = checks.some(item => item.level === 'critical') ? 'critical'
       : checks.some(item => item.level === 'nodata') ? 'nodata'
       : checks.some(item => item.level === 'warning') ? 'warning' : 'ok';
-    // Полная селективность по таблице производителя не подтверждается без самой таблицы.
+    // Каскадирование и полная селективность — разные характеристики.
+    // Каскад означает, что вышестоящий аппарат помогает отключить сверхток;
+    // это не подтверждает селективность. Полная селективность подтверждается
+    // только таблицей производителя, а её в проекте нет.
     const cascade = checks.find(item => item.name === 'Каскадное включение по сверхтоку')?.level === 'ok';
+    const tableVerified = false;
     const zones = checks.filter(item => item.level === 'ok').length;
     const status = level === 'nodata' ? 'nodata'
-      : cascade ? 'full' : zones >= 2 ? 'partial' : 'unconfirmed';
-    return {ok:level === 'ok', level, status, complete:level !== 'nodata', ratio:round(ratio, 2),
+      : tableVerified && level === 'ok' ? 'full'
+      : cascade ? 'cascade' : zones >= 2 ? 'partial' : 'unconfirmed';
+    return {ok:level === 'ok', level, status, cascade, full:tableVerified && level === 'ok',
+      tableVerified, complete:level !== 'nodata', ratio:round(ratio, 2),
       checks, sources, tableNote:sources.table};
   }
+
+  const statusNames = Object.freeze({
+    full:'Полная селективность (таблица производителя)',
+    partial:'Частичная селективность до тока КЗ',
+    cascade:'Каскадирование, не селективность',
+    unconfirmed:'Не подтверждена',
+    nodata:'Недостаточно исходных данных',
+  });
 
   // Пары аппаратов по межщитовым линиям проекта.
   function project(p) {
@@ -120,7 +134,11 @@ const StudioSelectivity = (() => {
     return {rows, complete:rows.length > 0 && rows.every(row => row.complete),
       critical:rows.filter(row => row.level === 'critical').length,
       warnings:rows.filter(row => row.level === 'warning').length,
-      noData:rows.filter(row => row.level === 'nodata').length, sources};
+      noData:rows.filter(row => row.level === 'nodata').length,
+      full:rows.filter(row => row.status === 'full').length,
+      partial:rows.filter(row => row.status === 'partial').length,
+      cascade:rows.filter(row => row.cascade === true).length,
+      unconfirmed:rows.filter(row => row.status === 'unconfirmed').length, sources};
   }
 
   // График время-токовых характеристик: логарифмические оси, зоны B/C/D и пара аппаратов.
@@ -161,7 +179,7 @@ const StudioSelectivity = (() => {
     return parts.join('');
   }
 
-  return {compare, project, chartSvg, thermalTime, breakerOfDevice, magnetic, sources};
+  return {compare, project, chartSvg, thermalTime, breakerOfDevice, magnetic, sources, statusNames};
 })();
 
 if (typeof module !== 'undefined') module.exports = StudioSelectivity;

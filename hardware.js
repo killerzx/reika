@@ -105,6 +105,8 @@ const StudioHardware = (() => {
       for (let j = i + 1; j < mountings.length; j++) {
         const other = mountings[j];
         if (item.type === 'backPanel' || other.type === 'backPanel') continue;
+        // Каналы стыкуются углами: пересечение двух каналов — норма.
+        if (types[item.type].category === 'Каналы' && types[other.type].category === 'Каналы') continue;
         if (overlaps(item, other)) {
           warnings.push({id: item.id, level: 'warning',
             text: name + ' и ' + (other.label || types[other.type].name) + ': наложение'});
@@ -142,7 +144,46 @@ const StudioHardware = (() => {
     return placed;
   }
 
-  return {types, categories, rotations, normalizeMounting, normalizeCase, list, audit, autoFix, overlaps};
+  // Реальные корпуса с артикулами производителей. Размеры внесены только там,
+  // где они есть в документе производителя; иначе dims = null и это видно
+  // пользователю: подставлять типовой размер вместо паспортного нельзя.
+  const enclosures = Object.freeze([
+    {key:'abb-mistral41-24', brand:'ABB', name:'MISTRAL41 2×12', sku:'1SLM004100A1205',
+      rows:[12,12], material:'plastic', ip:'IP65', dinCount:2, dims:null,
+      doc:'https://library.e.abb.com/public/735f81bbf22f47a28413c7a392a2c7d0/A_ELSB_Cat_2022_23_Consumer%20units.pdf'},
+    {key:'se-minipragma-24', brand:'Schneider Electric', name:'Mini Pragma 2×12', sku:'MIP22212',
+      rows:[12,12], material:'plastic', ip:'IP40', dinCount:2, dims:null,
+      doc:'https://www.se.com/ph/en/product/MIP22212/mini-pragma-recessed-enclosure-2-x-12-modules-plain-door/'},
+    {key:'iek-prime-24', brand:'IEK', name:'PRIME ЩРН-П-24', sku:'MKP82-N-24-41-10',
+      rows:[12,12], material:'plastic', ip:'IP41', dinCount:2, dims:null,
+      doc:'https://www.iek.ru/upload/pictures/katalogi/metallicheskie-obolochki-i-plastikovye-boksy.pdf'},
+    {key:'hager-volta-36', brand:'Hager', name:'Volta 3×12', sku:'VU36NC',
+      rows:[12,12,12], material:'plastic', ip:'IP40', dinCount:3, dims:null,
+      doc:'https://assets.hager.com/step-content/P/PDS_789307750101DE/Document/std.lang.all/VU36NC_0101_de-DE.pdf'},
+    {key:'ekf-unix-24', brand:'EKF', name:'Unix 2×12', sku:'ux-2x12-n',
+      rows:[12,12], material:'plastic', ip:'IP40', dinCount:2, dims:null,
+      doc:'https://api.ekfgroup.com/storage/lsJYBJZ6Te0HioHxjY6Ow0xm1C43HlY4TiDUSPea.pdf'},
+    {key:'dek-shchrn-24', brand:'DEKraft', name:'ЩРН-24', sku:'30203DEK',
+      rows:[12,12], material:'steel', ip:'IP31', dinCount:2, dims:{width:300, height:400, depth:120},
+      doc:'https://www.dek.ru/all-products/shchitovoe-oborudovanie-i-aksessuary/korpusa-shchitov-raspredelitelnie-navesnie-vstraivaemie-shchrn-shchrv'},
+    {key:'dek-shchrn-36', brand:'DEKraft', name:'ЩРН-36', sku:'30204DEK',
+      rows:[12,12,12], material:'steel', ip:'IP31', dinCount:3, dims:{width:300, height:520, depth:120},
+      doc:'https://www.dek.ru/all-products/shchitovoe-oborudovanie-i-aksessuary/korpusa-shchitov-raspredelitelnie-navesnie-vstraivaemie-shchrn-shchrv'},
+    {key:'dek-shchrv-36', brand:'DEKraft', name:'ЩРВ-36', sku:'30103DEK',
+      rows:[12,12,12], material:'steel', ip:'IP31', dinCount:3, dims:{width:330, height:550, depth:120},
+      doc:'https://www.dek.ru/all-products/shchitovoe-oborudovanie-i-aksessuary/korpusa-shchitov-raspredelitelnie-navesnie-vstraivaemie-shchrn-shchrv'},
+    {key:'dek-shchrv-48', brand:'DEKraft', name:'ЩРВ-48', sku:'30105DEK',
+      rows:[12,12,12,12], material:'steel', ip:'IP31', dinCount:4, dims:{width:330, height:710, depth:120},
+      doc:'https://www.dek.ru/all-products/shchitovoe-oborudovanie-i-aksessuary/korpusa-shchitov-raspredelitelnie-navesnie-vstraivaemie-shchrn-shchrv'},
+    {key:'custom', brand:'Свой корпус', name:'Пользовательский корпус', sku:'',
+      rows:null, material:'steel', ip:'IP31', dinCount:0, dims:null, doc:''},
+  ]);
+
+  function enclosureList() { return enclosures.map(item => ({...item})); }
+  function enclosureOf(key) { return enclosures.find(item => item.key === key) || null; }
+
+  return {types, categories, rotations, normalizeMounting, normalizeCase, list, audit, autoFix, overlaps,
+    enclosures, enclosureList, enclosureOf, clearance:2};
 })();
 
 if (typeof module !== 'undefined') module.exports = StudioHardware;

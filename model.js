@@ -58,11 +58,28 @@ const H = typeof module === 'undefined' ? StudioHardware : require('./hardware.j
         occupied[row][i] = true;
       }
       const terminals = terminalsOf(device, catalog.devices[part]);
+      const mm = placementOf(device.mm);
       ids.add(id);
       tags.add(tag.trim());
-      return {id,part,row,slot,tag:tag.trim(),label:label.trim(),...(phase===undefined?{}:{phase}),
+      return {id,part,row,slot,tag:tag.trim(),label:label.trim(),
+        ...(mm?{mm}:{}),
+        ...(phase===undefined?{}:{phase}),
         ...(terminals===undefined?{}:{terminals})};
     });
+  }
+
+  // Физическое положение аппарата в миллиметрах. Если его нет, оно считается
+  // по рейке и месту в ряду: у файлов прежних версий координат не было.
+  function placementOf(raw) {
+    if (raw === undefined || raw === null) return null;
+    if (typeof raw !== 'object' || Array.isArray(raw)) throw Error('Физическое положение аппарата указано неверно.');
+    const num = (value, min, max, fallback) => {
+      const number = Number(value);
+      return Number.isFinite(number) ? Math.max(min, Math.min(max, Math.round(number))) : fallback;
+    };
+    const rotation = [0,90,180,270].includes(raw.rotation) ? raw.rotation : 0;
+    return {x:num(raw.x,0,5000,20), y:num(raw.y,0,5000,80),
+      w:num(raw.w,5,3000,17.5), h:num(raw.h,5,3000,90), rotation};
   }
 
   // Паспортная карта заполняется проектировщиком по документу производителя.
@@ -135,7 +152,17 @@ const H = typeof module === 'undefined' ? StudioHardware : require('./hardware.j
       pairs.add(pair);
       ids.add(link.id);
       tags.add(link.tag.trim());
-      const {color,via,section,phase,mark,material,cores,length,lug,laying,calcMode,locked}=link;
+      const {color,via,section,phase,mark,material,cores,length,lug,laying,calcMode,locked,route,routeLocked,sectionLocked}=link;
+      const physical = route === undefined ? undefined : (()=>{
+        if (!Array.isArray(route) || route.length > 64) throw Error('Трасса проводника: до 64 точек.');
+        return route.map(point=>{
+          if (!point || !Number.isFinite(point.x) || !Number.isFinite(point.y) ||
+              point.x < 0 || point.y < 0 || point.x > 5000 || point.y > 5000) throw Error('Точка трассы вне корпуса.');
+          return {x:Math.round(point.x), y:Math.round(point.y)};
+        });
+      })();
+      if (routeLocked !== undefined && typeof routeLocked !== 'boolean') throw Error('Признак фиксации маршрута указан неверно.');
+      if (sectionLocked !== undefined && typeof sectionLocked !== 'boolean') throw Error('Признак фиксации сечения указан неверно.');
       if(phase!==undefined&&!allPhases.includes(phase)) throw Error('Фаза проводника: L1, L2, L3, N, PE или PEN.');
       if(section!==undefined&&(!Number.isFinite(section)||section<0.14||section>300)) throw Error('Сечение должно быть от 0,14 до 300 мм².');
       if(color!==undefined&&!own(wireColors,color)) throw Error('Неизвестный цвет провода.');
@@ -154,6 +181,9 @@ const H = typeof module === 'undefined' ? StudioHardware : require('./hardware.j
         ...(material===undefined?{}:{material}),...(cores===undefined?{}:{cores}),
         ...(length===undefined?{}:{length}),...(lug===undefined?{}:{lug}),...(laying===undefined?{}:{laying}),
         ...(calcMode===undefined?{}:{calcMode}),...(locked===undefined?{}:{locked}),
+        ...(physical===undefined?{}:{route:physical}),
+        ...(routeLocked===true?{routeLocked:true}:{}),
+        ...(sectionLocked===true?{sectionLocked:true}:{}),
         ...(via===undefined?{}:{via:via.map(({x,y})=>({x,y}))})};
     });
   }
@@ -196,9 +226,11 @@ const H = typeof module === 'undefined' ? StudioHardware : require('./hardware.j
     const mountings = (Array.isArray(project.mountings) ? project.mountings : []).slice(0, 200)
       .map((item, index) => H.normalizeMounting(item, index));
     const boardCase = H.normalizeCase(project.case);
+    const sheet = sheetInfo(project.sheet);
     const normalized = {version:2,id,designation,location,position,kind,...(supply===undefined?{}:{supply}),
       title:project.title.trim(),enclosure:project.enclosure,rows,devices,links,
-      ...(mountings.length?{mountings}:{}),...(boardCase?{case:boardCase}:{})};
+      ...(mountings.length?{mountings}:{}),...(boardCase?{case:boardCase}:{}),
+      ...(sheet?{sheet}:{})};
     const inlets = supply === undefined ? undefined : inletsOf(project, normalized, rows, devices);
     const inlet = inlets ? inlets[0] : undefined;
     return {...normalized,...(lines.length?{lines}:{}),...(diagram===undefined?{}:{diagram}),
@@ -207,7 +239,23 @@ const H = typeof module === 'undefined' ? StudioHardware : require('./hardware.j
 
   // --- Проект из нескольких щитов --------------------------------------
   const boardFields = Object.freeze(['version','id','designation','location','position','supply','title',
-    'enclosure','rows','devices','links','lines','diagram','inlets','inlet','kind','mountings','case']);
+    'enclosure','rows','devices','links','lines','diagram','inlets','inlet','kind','mountings','case','sheet']);
+  // Лист схемы: формат, ориентация, масштаб и поля основной надписи.
+  function sheetInfo(raw) {
+    if (raw === undefined || raw === null) return null;
+    if (typeof raw !== 'object' || Array.isArray(raw)) throw Error('Параметры листа указаны неверно.');
+    const formats = ['A4','A3','A2','A1','A0'], scales = [1,2,5,10,20,50,100];
+    const text = (value, fallback) => typeof value === 'string' && value.trim() ? value.trim().slice(0, 60) : fallback;
+    return {
+      format:formats.includes(raw.format) ? raw.format : 'A3',
+      orientation:raw.orientation === 'portrait' ? 'portrait' : 'landscape',
+      scale:scales.includes(Number(raw.scale)) ? Number(raw.scale) : 1,
+      designation:text(raw.designation, 'РП.01.00.00 СХ'),
+      organization:text(raw.organization, 'Рейка · учебный проект'),
+      author:text(raw.author, ''), checker:text(raw.checker, ''), date:text(raw.date, ''),
+    };
+  }
+
   // Условия прокладки межщитовой линии: способ, температура воздуха, группировка,
   // материал и изоляция жил. Расчёт по ним выполняет multi.js.
   const layingCodes = Object.freeze(['A1','A2','B1','B2','C','D1','D2']);
@@ -770,7 +818,8 @@ const H = typeof module === 'undefined' ? StudioHardware : require('./hardware.j
     if (!target) return add(p, source.part, idFactory(), undefined);
     let tag = source.tag + '-2', index = 2;
     while (p.devices.some(device => device.tag === tag)) tag = source.tag + '-' + (++index);
-    const copy = {...source, ...target, id:idFactory(), tag, label:source.label};
+    const copy = {...source, ...target, id:idFactory(), tag, label:source.label,
+      ...(source.mm ? {mm:{...source.mm, x:source.mm.x + 20, y:source.mm.y}} : {})};
     return validate({...p, devices:[...p.devices, copy]});
   }
 
@@ -985,10 +1034,12 @@ const H = typeof module === 'undefined' ? StudioHardware : require('./hardware.j
     p = validate({...p, mountings:[
       mounting('backPanel', 20, 20, 560, 700, 'Монтажная панель'),
       mounting('dinRail', 30, 80, 520, 35, 'Рейка 1'),
-      mounting('dinRail', 30, 200, 520, 35, 'Рейка 2'),
-      mounting('dinRail', 30, 320, 520, 35, 'Рейка 3'),
-      mounting('duct60', 30, 140, 520, 40, 'Канал над рейкой 2'),
-      mounting('duct40', 30, 260, 520, 30, 'Канал над рейкой 3'),
+      mounting('dinRail', 30, 230, 520, 35, 'Рейка 2'),
+      mounting('dinRail', 30, 380, 520, 35, 'Рейка 3'),
+      mounting('duct40', 30, 20, 550, 40, 'Канал ввода сверху'),
+      mounting('duct60', 30, 180, 550, 40, 'Канал над рейкой 2'),
+      mounting('duct40', 30, 330, 550, 30, 'Канал над рейкой 3'),
+      mounting('duct40', 560, 20, 40, 680, 'Боковой канал'),
       mounting('busN', 30, 700, 180, 12, 'Шина N'),
       mounting('busPE', 250, 700, 180, 12, 'Шина PE'),
       mounting('terminal', 470, 660, 7, 60, 'Клемма ввода'),
@@ -1054,8 +1105,90 @@ const H = typeof module === 'undefined' ? StudioHardware : require('./hardware.j
     return withBoard(p, boardId, board => ({...board, case:{...(board.case || {width:600,height:800,depth:200}), ...patch}}));
   }
 
+  // Физическое перемещение аппарата. Ряд и место на рейке остаются для
+  // однолинейной схемы; мм-координаты — для плана щита.
+  function placeDevice(p, boardId, id, mm) {
+    return withBoard(p, boardId, board => {
+      const device = board.devices.find(item => item.id === id);
+      if (!device) throw Error('Аппарат не найден.');
+      const spec = catalog.devices[device.part];
+      const base = device.mm || {x:20 + (device.slot || 0) * 17.5, y:80 + (device.row || 0) * 120,
+        w:Number(spec.widthMm) || spec.width * 17.5, h:90, rotation:0};
+      const next = placementOf({...base, ...mm});
+      // Незафиксированные трассы зависят от положения аппарата: их надо
+      // перестроить, иначе сохранённый план разойдётся с чертежом.
+      const links = (board.links || []).map(link => {
+        if (link.routeLocked || (link.a.device !== id && link.b.device !== id)) return link;
+        const {route, ...rest} = link;
+        return rest;
+      });
+      return {...board, devices:board.devices.map(item => item.id === id ? {...item, mm:next} : item), links};
+    });
+  }
+
+  // Выравнивание группы: left, right, top, bottom, centerX, centerY.
+  function alignDevices(p, boardId, ids, mode) {
+    if (!['left','right','top','bottom','centerX','centerY'].includes(mode)) throw Error('Неизвестный способ выравнивания.');
+    return withBoard(p, boardId, board => {
+      const rectOf = item => {
+        if (item.mm) return item.mm;
+        const spec = catalog.devices[item.part];
+        return {x:20 + (item.slot || 0) * 17.5, y:80 + (item.row || 0) * 120,
+          w:Number(spec.widthMm) || spec.width * 17.5, h:90, rotation:0};
+      };
+      const list = board.devices.filter(item => ids.includes(item.id)).map(item => ({item, rect:rectOf(item)}));
+      if (list.length < 2) throw Error('Выберите не меньше двух аппаратов.');
+      const xs = list.map(entry => entry.rect.x), ys = list.map(entry => entry.rect.y);
+      const rights = list.map(entry => entry.rect.x + entry.rect.w), bottoms = list.map(entry => entry.rect.y + entry.rect.h);
+      const value = mode === 'left' ? Math.min(...xs) : mode === 'right' ? Math.max(...rights)
+        : mode === 'top' ? Math.min(...ys) : mode === 'bottom' ? Math.max(...bottoms) : null;
+      const centerX = (Math.min(...xs) + Math.max(...rights)) / 2, centerY = (Math.min(...ys) + Math.max(...bottoms)) / 2;
+      const moved = new Map(list.map(({item, rect}) => {
+        let {x, y} = rect;
+        if (mode === 'left') x = value;
+        if (mode === 'right') x = value - rect.w;
+        if (mode === 'top') y = value;
+        if (mode === 'bottom') y = value - rect.h;
+        if (mode === 'centerX') x = Math.round(centerX - rect.w / 2);
+        if (mode === 'centerY') y = Math.round(centerY - rect.h / 2);
+        return [item.id, {x, y, w:rect.w, h:rect.h, rotation:rect.rotation || 0}];
+      }));
+      const idsMoved = new Set(moved.keys());
+      const links = (board.links || []).map(link => {
+        if (link.routeLocked || (!idsMoved.has(link.a.device) && !idsMoved.has(link.b.device))) return link;
+        const {route, ...rest} = link;
+        return rest;
+      });
+      return {...board, links, devices:board.devices.map(item => moved.has(item.id)
+        ? {...item, mm:{...moved.get(item.id)}} : item)};
+    });
+  }
+
+  // Ручной или автоматический физический маршрут проводника.
+  function setWireRoute(p, boardId, linkId, route, extra = {}) {
+    return withBoard(p, boardId, board => {
+      if (!(board.links || []).some(link => link.id === linkId)) throw Error('Провод не найден.');
+      return {...board, links:board.links.map(link => link.id !== linkId ? link : {
+        ...link, ...(route === undefined ? {} : {route}),
+        ...(extra.routeLocked === undefined ? {} : {routeLocked:extra.routeLocked}),
+        ...(extra.sectionLocked === undefined ? {} : {sectionLocked:extra.sectionLocked}),
+        ...(extra.section === undefined ? {} : {section:extra.section}),
+      })};
+    });
+  }
+
+  function clearWireRoutes(p, boardId) {
+    return withBoard(p, boardId, board => ({...board,
+      links:(board.links || []).map(link => {
+        if (link.routeLocked) return link;
+        const {route, ...rest} = link;
+        return rest;
+      })}));
+  }
+
   return {catalog,geometry,wireColors,phases,supplyNames,empty,validate,add,move,editDevice,remove,connect,disconnect,renameLink,editLink,bom,
     addMounting,editMounting,removeMounting,moveMounting,fixMountings,setCase,hardware:H,
+    placeDevice,alignDevices,setWireRoute,clearWireRoutes,
     diagram,history,record,undo,redo,zoom,snap,railTarget,csvCell,demo,demos,terminals,terminalRows,setTerminal,
     phaseSummary,phaseWarnings,diagramPositions,inletCores,inletTarget,inletChecks,inletSides,earthing,coreColors,cableMarks,duplicateDevice,sourceOf,
     allBoards,boardOf,switchBoard,editBoard,addBoard,duplicateBoard,removeBoard,moveBoard,

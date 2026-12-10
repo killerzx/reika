@@ -353,6 +353,56 @@ const StudioCatalog = (() => {
     ...schneiderMeters,
   });
 
+  // Инженерные поля: только то, что есть в документе производителя.
+  // Icn берётся из карточки, если отключающая способность указана в названии
+  // или характеристике. Остальные поля остаются пустыми, а не заполняются
+  // типовыми числами: пустое поле честно означает «нет данных».
+  const kA = text => {
+    const match = /(\d+(?:[.,]\d+)?)\s*(?:кА|kA)/i.exec(String(text || ''));
+    return match ? Number(match[1].replace(',', '.')) : null;
+  };
+  function engineeringOf(part) {
+    const spec = devices[part];
+    if (!spec) return null;
+    const stated = kA(spec.name) || kA(spec.rating) || null;
+    const dims = {width:Number(spec.widthMm) || null, height:spec.dims?.height ?? null,
+      depth:spec.dims?.depth ?? null};
+    const contacts = Array.isArray(spec.contacts) && spec.contacts.length ? spec.contacts : null;
+    return {
+      icn:Number.isFinite(stated) ? stated : null,
+      icu:spec.icu ?? null, ics:spec.ics ?? null, i2t:spec.i2t ?? null,
+      losses:spec.losses ?? null, dims,
+      terminalSection:spec.terminalSection ?? null, torque:spec.torque ?? null,
+      contacts, image:spec.image || null, source:spec.source || '',
+      status:spec.status || 'template',
+    };
+  }
+
+  // Фильтры каталога: показывают только позиции с подтверждёнными полями.
+  function filterDevices(options = {}) {
+    return Object.entries(devices).filter(([, spec]) => {
+      const data = engineeringOf(Object.keys(devices).find(key => devices[key] === spec));
+      if (!data) return false;
+      if (options.complete && !(data.icn && data.dims.height && data.dims.depth && data.torque && data.terminalSection)) return false;
+      if (options.dims && !(data.dims.height && data.dims.depth)) return false;
+      if (options.contacts && !data.contacts) return false;
+      if (options.image && !data.image) return false;
+      if (options.sc && !data.icn) return false;
+      if (options.thermal && !data.losses) return false;
+      return true;
+    }).map(([key]) => key);
+  }
+
+  function fieldStats() {
+    const keys = Object.keys(devices);
+    const count = test => keys.filter(key => test(engineeringOf(key))).length;
+    return {total:keys.length,
+      complete:count(data => data.icn && data.dims.height && data.dims.depth && data.torque && data.terminalSection),
+      dims:count(data => data.dims.height && data.dims.depth),
+      contacts:count(data => data.contacts), image:count(data => data.image),
+      sc:count(data => data.icn), thermal:count(data => data.losses)};
+  }
+
   function enclosure(name, brand, sku, rows, source, dimensionsMm) {
     const physical = dimensionsMm ? {dimensionsMm:Object.freeze(dimensionsMm)} : {};
     return Object.freeze({name, brand, sku, rows:Object.freeze(rows), source, checked:'2026-12-08', ...physical});
@@ -436,7 +486,8 @@ const StudioCatalog = (() => {
     return id;
   }
 
-  return Object.freeze({devices,enclosures,kinds,customKinds,consumers,registerUser});
+  return Object.freeze({devices,enclosures,kinds,customKinds,consumers,registerUser,
+    engineeringOf,filterDevices,fieldStats});
 })();
 
 if (typeof module !== 'undefined') module.exports = StudioCatalog;
