@@ -34,7 +34,8 @@ const RailEditor = (() => {
       <details class="export-menu"><summary>Экспорт</summary><div class="group"><button data-act="json">JSON</button><button data-act="pdf">PDF щита</button><button data-act="pdf-full">PDF проекта</button><select data-format aria-label="Формат листа"><option value="A4">A4</option><option value="A3">A3</option><option value="A2">A2</option><option value="A1">A1</option><option value="A0">A0</option></select><button data-act="pdf-preview">Просмотр PDF</button><button data-act="svg">SVG</button><button data-act="schedule-csv">Ведомость проводов CSV</button><button data-act="dxf">DXF</button><button data-act="xlsx">XLSX</button></div></details><details class="export-menu" data-act="history-menu"><summary>История</summary><div class="menu-body" data-history></div></details>
       <details class="export-menu" data-act="share-menu"><summary>Ссылка</summary><div class="menu-body" data-share></div></details><button data-act="print">Печать / PDF</button><button class="primary" data-act="save">Сохранить</button></div></div>
       <p class="editor-status" role="status" data-status></p>
-      <div class="editor-grid"><aside class="editor-side"><h2>Добавить аппарат</h2><label>Производитель<select data-brand><option value="">Все производители</option></select></label><input data-filter aria-label="Поиск оборудования" placeholder="Поиск по названию или артикулу"><div data-parts class="parts"></div>      <div class="group list-pages" data-part-pages></div><button data-act="catalog" type="button">Открыть каталог…</button></aside>
+      <p class="safety-bar" role="alert" data-safety hidden></p>
+      <div class="editor-grid"><aside class="editor-side"><div class="ep-lib-search"><input data-filter aria-label="Поиск оборудования" placeholder="Поиск: артикул, серия, номинал"></div><div class="ep-lib-row"><select data-brand aria-label="Производитель"><option value="">Все производители</option></select><button data-act="full-catalog" type="button" class="icon" title="Полный каталог Schneider Electric">☰</button></div><div class="ep-chips" data-chips><button type="button" class="ep-chip" data-cat="all" aria-pressed="true">Все</button><button type="button" class="ep-chip" data-cat="breaker" aria-pressed="false">Автоматы</button><button type="button" class="ep-chip" data-cat="rcd" aria-pressed="false">УЗО и дифавтоматы</button><button type="button" class="ep-chip" data-cat="contactor" aria-pressed="false">Контакторы и реле</button><button type="button" class="ep-chip" data-cat="terminal" aria-pressed="false">Клеммники</button><button type="button" class="ep-chip" data-cat="busbar" aria-pressed="false">Шины</button><button type="button" class="ep-chip" data-cat="meter" aria-pressed="false">Счётчики</button></div><div class="ep-lib-tabs"><button type="button" class="ep-lib-tab" data-lib-tab="all" aria-pressed="true">Все</button><button type="button" class="ep-lib-tab" data-lib-tab="fav" aria-pressed="false">★ Избранное</button><button type="button" class="ep-lib-tab" data-lib-tab="recent" aria-pressed="false">Недавние</button></div><div data-parts class="parts ep-cards"></div>      <div class="group list-pages" data-part-pages></div><div class="ep-lib-foot"><button data-act="catalog" type="button">Открыть каталог…</button></div></aside>
       <dialog data-catalog class="catalog-dialog"><form method="dialog"><div class="group between"><h2>Каталог оборудования</h2><button value="close">Закрыть</button></div>
       <div class="catalog-filters"><label>Производитель<select name="brand"></select></label><label>Тип<select name="kind"></select></label><button type="button" data-act="catalog-import">Импорт своего оборудования…</button><input type="file" accept="application/json,.json" data-user-parts hidden aria-label="Файл оборудования">
       <label>Полюса<select name="poles"></select></label><label>Ток, А<select name="current"></select></label>
@@ -197,6 +198,7 @@ const RailEditor = (() => {
       <div class="table-wrap"><table><thead><tr><th>Маркировка</th><th>Аппарат</th><th>Производитель</th><th>Артикул</th><th>Модулей</th><th>Кол-во</th></tr></thead><tbody data-bom></tbody></table></div>
       <div class="group between"><h2>Журнал соединений</h2><button data-act="wire-csv">Скачать журнал CSV</button></div><p data-wire-check role="status"></p><div data-links></div></section>`;
     if(options.notice) root.prepend(html('p',options.notice,'eyebrow'));
+    if (typeof StudioDesigner !== 'undefined') StudioDesigner.chrome(root);
     const q = key => root.querySelector('[data-'+key+']');
     const action = key => root.querySelector('[data-act="'+key+'"]');
     const canvas = q('svg'), g = M.geometry;
@@ -265,6 +267,13 @@ const RailEditor = (() => {
       if(index<0) return;
       const inlet=project().inlets[index];
       const previous=(inlet.connections||[]).find(item=>item.core===core)||{};
+      const chosen=project().devices.find(d=>d.id===deviceId);
+      const chosenPart=chosen?M.catalog.devices[chosen.part]:null;
+      if((core==='PE'||core==='PEN')&&chosenPart&&M.switchingKinds.includes(chosenPart.kind)){
+        status('Жилу '+core+' нельзя подключить к контактам аппарата «'+[chosenPart.brand,chosenPart.name].filter(Boolean).join(' ')+
+          '». Выберите клеммник или шину PE.');
+        return;
+      }
       const target=pin||StudioInlet.freePin(project(),deviceId,inlet);
       commit(pr=>M.setInlet(pr,{connections:[...(inlet.connections||[]).filter(item=>item.core!==core),
         {core,device:deviceId,pin:target,section:previous.section,calcMode:previous.calcMode,
@@ -1104,6 +1113,14 @@ const RailEditor = (() => {
         return row;
       });
       q('bom').replaceChildren(...bom);
+      // Не для монтажа: ошибка защитного проводника видна сразу при открытии файла.
+      const safety=q('safety'), faults=M.protectiveFaults(p);
+      safety.hidden=!faults.length;
+      if(faults.length){
+        safety.replaceChildren(html('strong','Не для монтажа: PE/PEN на контактах аппарата. '),
+          html('span',faults.map(f=>f.boardTitle+' · '+f.tag+' · '+f.pin+' ('+f.core+', '+f.part+')').join('; ')+
+            '. Защитный проводник идёт только на клеммник или шину PE. Документация не готова к монтажу.'));
+      }
       const routeById=new Map(routes().map(route=>[route.id,route]));
       // Жилы ввода видны в журнале связей: маркировка, клемма и сечение.
       const inletRows=(p.inlets||[]).flatMap(inlet=>M.inletCores(p,inlet).map(core=>{
@@ -1171,6 +1188,7 @@ const RailEditor = (() => {
         ...M.phaseWarnings(p).map(message=>html('p','⚠ '+message,'fine')),
         ...M.inletChecks(p).map(item=>html('p',(item.pass?'✓ ':'⚠ ')+item.message,'fine')));
       draw();
+      if (typeof StudioDesigner !== 'undefined') StudioDesigner.update(root, p);
     }
 
     function renderWiresPanel() {
@@ -1200,32 +1218,101 @@ const RailEditor = (() => {
       status('Щёлкните на холсте, чтобы добавить точку. Повторите для дополнительных точек. Esc завершает.');
       draw();
     }
+    // Статус данных: импортированная позиция не выдаётся за паспорт производителя.
+    function partDataStatus(part,full) {
+      if (part.status==='template') return full?'Шаблон':'условный';
+      if (part.status==='rounded') return full?'Округлено':'округлено';
+      if (part.status==='imported') return full?(part.paramsConfirmed?'Параметры заполнены':'Каталог, нет паспорта'):'каталог';
+      if (part.status==='user') return full?'Своё оборудование':'своё';
+      return full?'Данные производителя':'';
+    }
+    // Библиотека оборудования: карточки с категориями, избранным и недавними.
+    let partCat='all', partTab='all';
+    const favKey='reika-library-favorites-v1', recentKey='reika-library-recent-v1';
+    const readList=key=>{try{const list=JSON.parse(localStorage.getItem(key)||'[]');return Array.isArray(list)?list:[];}catch{return[];}};
+    const favs=new Set(readList(favKey));
+    let recents=readList(recentKey);
+    const rememberPart=id=>{
+      recents=[id,...recents.filter(item=>item!==id)].slice(0,24);
+      try{localStorage.setItem(recentKey,JSON.stringify(recents));}catch{}
+    };
+    const partCategory=part=>part.kind==='rcbo'?'rcd':(part.kind||'other');
+    function partIcon(part) {
+      const icon=svg('svg',{viewBox:'0 0 44 44','aria-hidden':'true'});
+      const fill={breaker:'#e3eff2',rcd:'#e4f2e8',rcbo:'#e4f2e8',contactor:'#f6ecd6',relay:'#f6ecd6',meter:'#e9e8f5',terminal:'#e6efe1',busbar:'#f5e7cd'}[part.kind]||'#e8eef1';
+      icon.append(svg('rect',{x:'8',y:'5',width:'28',height:'34',rx:'3',fill,stroke:'#7d949e','stroke-width':'1.2'}));
+      const bars=Math.min(4,Math.max(1,Number(part.width)||1));
+      for(let index=0;index<bars;index++)icon.append(svg('line',{x1:String(13+index*6),x2:String(13+index*6),y1:'10',y2:'34',stroke:'#55707c','stroke-width':'2'}));
+      icon.append(svg('line',{x1:'12',y1:'22',x2:'32',y2:'22',stroke:'#0b7c86','stroke-width':'2.4'}));
+      return icon;
+    }
     function listParts() {
       const needle=q('filter').value.toLowerCase().trim();
       const brand=q('brand').value;
-      const matches=Object.entries(M.catalog.devices).filter(([,p])=>(!brand||p.brand===brand)&&[p.name,p.brand,p.sku,p.kind].join(' ').toLowerCase().includes(needle));
-      const size=28;
+      let matches=Object.entries(M.catalog.devices).filter(([,p])=>
+        (!brand||p.brand===brand)&&(partCat==='all'||partCategory(p)===partCat)&&
+        [p.name,p.brand,p.sku,p.kind,p.series,p.rating].join(' ').toLowerCase().includes(needle));
+      if(partTab==='fav') matches=matches.filter(([id])=>favs.has(id));
+      if(partTab==='recent') matches.sort((a,b)=>{const ia=recents.indexOf(a[0]),ib=recents.indexOf(b[0]);return (ia<0?999:ia)-(ib<0?999:ib);});
+      else matches.sort((a,b)=>{const rank=p=>p.status==='documented'&&p.sku?0:p.status==='imported'?1:2;
+        return rank(a[1])-rank(b[1])||String(a[1].name).localeCompare(String(b[1].name),'ru');});
+      const size=20;
+      if(partPage*size>=matches.length)partPage=0;
       q('parts').replaceChildren(...matches.slice(partPage*size,(partPage+1)*size).map(([id,part])=>{
-        const button=html('button',undefined,'part');
-        button.draggable=true;
-        button.append(html('strong',part.name),html('small',[part.brand,part.sku,part.width+' мод.',part.status==='template'?'условный':part.status==='rounded'?'округлено':''].filter(Boolean).join(' · ')));
-        button.onclick=()=>{ const uid=newId();commit(p=>M.add(p,id,uid)); };
-        button.ondragstart=e=>{e.dataTransfer.setData('application/x-rail-part',id);e.dataTransfer.effectAllowed='copy';};
-        return button;
+        const card=html('article',undefined,'ep-card');
+        card.draggable=true;
+        card.dataset.part=id;
+        const add=html('button','＋','add');
+        add.type='button';add.title='Добавить на свободное место';
+        add.setAttribute('aria-label','Добавить '+part.name);
+        add.onclick=event=>{event.stopPropagation();const uid=newId();commit(p=>M.add(p,id,uid));rememberPart(id);};
+        const star=html('button',favs.has(id)?'★':'☆','star');
+        star.type='button';star.title='Избранное';star.setAttribute('aria-pressed',String(favs.has(id)));
+        star.onclick=event=>{event.stopPropagation();if(favs.has(id))favs.delete(id);else favs.add(id);
+          try{localStorage.setItem(favKey,JSON.stringify([...favs]));}catch{}
+          listParts();};
+        const thumb=html('div',undefined,'thumb');thumb.append(partIcon(part));
+        const info=html('div');info.style.minWidth='0';
+        const tagline=html('div',undefined,'tagline');
+        const status=partDataStatus(part);
+        if(status){const tag=html('span',status,'ep-tag '+(part.status==='documented'?'ok':'warn'));tagline.append(tag);}
+        tagline.append(html('span',(part.width||1)+' мод.','ep-tag'));
+        info.append(html('div',part.name,'title'),html('div',[part.brand,part.sku].filter(Boolean).join(' · ')||'—','meta'),
+          html('div',[part.rating,part.series].filter(Boolean).join(' · ')||'','meta'),tagline);
+        const actions=html('div',undefined,'actions');actions.append(add,star);
+        card.append(thumb,info,actions);
+        card.title=[part.name,part.brand,part.sku,part.rating].filter(Boolean).join(' · ');
+        card.ondragstart=e=>{e.dataTransfer.setData('application/x-rail-part',id);e.dataTransfer.effectAllowed='copy';};
+        card.ondblclick=()=>{commit(p=>M.add(p,id,newId()));rememberPart(id);};
+        return card;
       }));
+      if(!matches.length)q('parts').replaceChildren(html('p',partTab==='fav'?'В избранном пока пусто — отметьте аппарат звездой.':'Ничего не найдено. Уточните запрос или категорию.','fine'));
       const previous=html('button','←'),next=html('button','→');
+      previous.type='button';next.type='button';
       previous.setAttribute('aria-label','Предыдущие аппараты');next.setAttribute('aria-label','Следующие аппараты');
       previous.disabled=partPage===0;next.disabled=(partPage+1)*size>=matches.length;
       previous.onclick=()=>{partPage--;listParts();q('parts').scrollTop=0;};
       next.onclick=()=>{partPage++;listParts();q('parts').scrollTop=0;};
-      q('part-pages').replaceChildren(previous,html('small',matches.length?Math.min(partPage*size+1,matches.length)+'–'+Math.min((partPage+1)*size,matches.length)+' / '+matches.length:'Нет совпадений'),next);
+      q('part-pages').replaceChildren(previous,html('small',matches.length?Math.min(partPage*size+1,matches.length)+'–'+Math.min((partPage+1)*size,matches.length)+' из '+matches.length:'0 позиций',),next);
     }
+    for(const chip of root.querySelectorAll('[data-cat]')) chip.onclick=()=>{
+      partCat=chip.dataset.cat;partPage=0;
+      for(const other of root.querySelectorAll('[data-cat]'))other.setAttribute('aria-pressed',String(other===chip));
+      listParts();
+    };
+    for(const tab of root.querySelectorAll('[data-lib-tab]')) tab.onclick=()=>{
+      partTab=tab.dataset.libTab;partPage=0;
+      for(const other of root.querySelectorAll('[data-lib-tab]'))other.setAttribute('aria-pressed',String(other===tab));
+      listParts();
+    };
 
     for(const [key,value] of Object.entries(M.catalog.enclosures)) q('project').elements.enclosure.add(new Option(value.name,key));
     for(const brand of [...new Set(Object.values(M.catalog.devices).map(p=>p.brand).filter(Boolean))].sort()){
       q('brand').add(new Option(brand,brand));
     }
     q('brand').onchange=q('filter').oninput=()=>{partPage=0;listParts();};
+    const filterBox=root.querySelector('.ep-lib-search');
+    if(filterBox)filterBox.addEventListener('click',()=>q('filter').focus());
     q('project').elements.enclosure.onchange=e=>{
       q('project').elements.rows.disabled=!!e.target.value;
       if(e.target.value) q('project').elements.rows.value=M.catalog.enclosures[e.target.value].rows.join(', ');
@@ -1293,12 +1380,26 @@ const RailEditor = (() => {
         add.onclick=()=>{q('catalog').close();commit(p=>M.add(p,key,newId()),'Аппарат добавлен из каталога.');};
         const cell=html('td');cell.append(add);
         tr.append(...[part.brand||'—',part.name,part.sku||'—',part.rating||'—',part.width,
-          part.status==='template'?'Шаблон':part.status==='rounded'?'Округлено':'Данные производителя'].map(v=>html('td',v)),cell);
+          partDataStatus(part,true)].map(v=>html('td',v)),cell);
         return tr;
       }));
       if(!rows.length)q('catalog-rows').append(html('tr'));
     }
     action('catalog').onclick=()=>{prepareCatalog();renderCatalog();q('catalog').showModal();};
+    // Полный каталог Schneider Electric: отдельное окно, отдельный файл данных.
+    action('full-catalog').onclick=()=>{
+      if (typeof StudioCatPanel==='undefined'){status('Модуль каталога не загружен.');return;}
+      StudioCatPanel.open({
+        add:key=>{ try { commit(pr=>M.add(pr,key,newId()),'Аппарат добавлен из каталога Schneider Electric.'); }
+          catch(error) { status(error.message); } },
+        replace:key=>{ try {
+          if(!selected) return status('Сначала выберите аппарат на плане или в спецификации.');
+          commit(pr=>M.replacePart(pr,selected,key),'Модель заменена. Маркировка сохранена.');
+        } catch(error) { status(error.message); } },
+        selection:()=>project().devices.find(device=>device.id===selected)||null,
+        closed:()=>{ render(); listParts(); },
+      }).catch(error=>status(error.message));
+    };
     const USER_KEY='reika-user-parts';
     function registerUserParts(list){
       let added=0;
@@ -1569,10 +1670,16 @@ const RailEditor = (() => {
     action('json').onclick=()=>download('reika.json',JSON.stringify(project(),null,2),'application/json');
     action('csv').onclick=()=>{
       const p=project();
-      download('reika.csv',csv([['Маркировка','Аппарат','Производитель','Артикул','Модулей','Количество'],
-        ...M.bom(p).map(item=>[item.tags.join(', '),item.name,item.brand,item.sku,item.width,item.quantity]),
-        ...(p.inlets||(p.inlet?[p.inlet]:[])).map(inlet=>[inlet.title,'Кабель '+inlet.cable.mark+' '+inlet.cable.cores+'×'+String(inlet.cable.section).replace('.',',')+' мм² · '+inlet.system,'','','','1'])]),'text/csv;charset=utf-8');
+      // Та же спецификация, что в PDF и XLSX: аппараты, вводы, монтажные изделия и перемычки.
+      const mountings=StudioExports.internals.mountingItems(p);
+      download('reika.csv',csv([['Проверка','Значение'],['Статус документа',M.documentStatus(p)],
+        ['Замечания по защитному проводнику',M.protectiveFaults(p).map(f=>f.boardTitle+' · '+f.tag+' · '+f.pin+' ('+f.core+')').join('; ')],
+        [],['Щит','Маркировка','Аппарат','Производитель','Артикул','Модулей','Количество','Место установки','Статус данных','Источник'],
+        ...M.allBoards(p).flatMap(board=>M.bom(board).map(item=>[board.designation,item.tags.join(', '),item.name,item.brand,item.sku,item.width,item.quantity,'','',item.source])),
+        ...(p.inlets||(p.inlet?[p.inlet]:[])).map(inlet=>[board0(p),inlet.title,'Кабель '+inlet.cable.mark+' '+inlet.cable.cores+'×'+String(inlet.cable.section).replace('.',',')+' мм² · '+inlet.system,'','','','1','','Задание проектировщика','Параметры ввода в проекте']),
+        ...mountings.map(item=>[item.board,item.tags,item.name,item.brand,item.sku,'',item.quantity,item.places,item.type==='bridge'?'Перемычка':(item.brand?'Данные производителя':'Типоразмер по IEC'),item.source])]),'text/csv;charset=utf-8');
     };
+    const board0=p=>M.allBoards(p)[0]?.designation||'';
     action('schedule-csv').onclick=()=>{
       if (typeof StudioDuctRoute==='undefined'){status('Модуль трассировки не загружен.');return;}
       try{
@@ -1962,6 +2069,7 @@ const RailEditor = (() => {
     const keys=e=>{
       if(e.key==='Escape'&&(addingVia||portStart)){addingVia=false;portStart=undefined;status('Редактирование трассы завершено.');draw();return;}
       if(!root.isConnected||!(e.ctrlKey||e.metaKey)||e.altKey||e.target.matches('input,textarea,select'))return;
+      if(e.key.toLowerCase()==='s'){e.preventDefault();action('save').click();return;}
       if(e.key.toLowerCase()==='z') {e.preventDefault();action(e.shiftKey?'redo':'undo').click();return;}
       if(e.key.toLowerCase()==='c'&&selected){clipDevice=selected;status('Аппарат скопирован. Ctrl+V вставляет копию.');return;}
       if(e.key.toLowerCase()==='v'&&clipDevice){
@@ -1979,7 +2087,9 @@ const RailEditor = (() => {
       action('import').hidden=true;
       action('share-menu').hidden=true;
     }
-    else if(location.protocol==='http:'&&location.hostname==='127.0.0.1') StudioAssistant.mount(root.querySelector('.inspector'),project);
+    else if(location.protocol==='http:'&&location.hostname==='127.0.0.1'&&typeof StudioAssistant!=='undefined') StudioAssistant.mount(root.querySelector('.inspector'),project);
+    if (typeof StudioDesigner !== 'undefined') StudioDesigner.panels(root, {project, commit, status, action,
+      selected:()=>project().devices.find(d=>d.id===selected)});
     const beforePrint=()=>draw(true), afterPrint=()=>draw();
     const beforeUnload=e=>{if(dirty()){e.preventDefault();e.returnValue='';}};
     window.addEventListener('beforeprint',beforePrint);
@@ -1988,6 +2098,7 @@ const RailEditor = (() => {
     const observer=new ResizeObserver(()=>{if(!matchMedia('print').matches)draw();});
     observer.observe(canvas);
     listParts();render();fit();
+    if (typeof StudioDesigner !== 'undefined') StudioDesigner.update(root, project());
     // Ссылка на режим: ?view=wiring|diagram|layout|boards|scheme открывает нужный вид сразу.
     const wanted=new URLSearchParams(location.search).get('view');
     if(['layout','wiring','diagram','spec','boards','scheme'].includes(wanted))action(wanted).click();

@@ -791,10 +791,53 @@ const H = typeof module === 'undefined' ? StudioHardware : require('./hardware.j
           rows.push({ pass:true, message:inlet.title + ', жила '+connection.core+': '+String(section).replace('.',',')+' мм² входит в клемму '+device.tag+' ('+String(limit).replace('.',',')+' мм²).' });
         }
       }
-      const missing = inletCores(p, inlet).filter(core => !inlet.connections.some(item => item.core === core.name));
-      for (const core of missing) rows.push({ pass:false, message:inlet.title + ', жила '+core.label+' не подключена.' });
+            const missing = inletCores(p, inlet).filter(core => !inlet.connections.some(item => item.core === core.name));
+      for (const core of missing) rows.push({pass:false, message:inlet.title + ', жила '+core.label+' не подключена.'});
     }
     return rows;
+  }
+
+  // Виды аппаратов, которые коммутируют или измеряют токовую цепь.
+  // Защитный проводник PE и совмещённый PEN к их контактам присоединять нельзя:
+  // PE не коммутируется и не разрывается аппаратом.
+  const switchingKinds = Object.freeze(['breaker','rcd','rcbo','switch','contactor','relay','meter']);
+
+  // Ошибки защитного проводника. Файл не отвергается: старый проект открывается,
+  // чтобы ошибку было видно и можно было исправить.
+  function protectiveFaults(p) {
+    const out = [];
+    for (const board of allBoards(p)) {
+      for (const inlet of board.inlets || (board.inlet ? [board.inlet] : [])) {
+        for (const connection of inlet.connections || []) {
+          if (connection.core !== 'PE' && connection.core !== 'PEN') continue;
+          const device = board.devices.find(item => item.id === connection.device);
+          if (!device) continue;
+          const part = catalog.devices[device.part] || {};
+          if (!switchingKinds.includes(part.kind)) continue;
+          out.push({board:board.id, boardTitle:board.designation || board.title,
+            inlet:inlet.id, inletTitle:inlet.title, device:device.id, tag:device.tag,
+            pin:connection.pin, core:connection.core, kind:part.kind,
+            part:[part.brand, part.name].filter(Boolean).join(' ')});
+        }
+      }
+    }
+    return out;
+  }
+
+  // Готовность к выпуску: при ошибке защитного проводника документы не выдаются за монтажные.
+  function readyForInstall(p) {
+    const faults = protectiveFaults(p);
+    return {ready:faults.length === 0, faults};
+  }
+
+  function documentStatus(p) {
+    const faults = protectiveFaults(p);
+    const base = 'Эскизная документация. Не для монтажа. Номиналы, клеммы и электрическая пригодность проекта требуют проверки.';
+    if (!faults.length) return base;
+    return base + ' Ошибка: ' + (faults.some(item => item.core === 'PEN') ? 'PEN' : 'PE') +
+      ' подключён к контактам аппарата — ' + faults.map(item =>
+        item.boardTitle + ' · ' + item.tag + ' · ' + item.pin + ' (' + item.core + ')').join('; ') +
+      '. Защитный проводник идёт только на клеммник или шину PE.';
   }
 
   // Ручные смещения элементов однолинейной схемы. Позиции удалённых аппаратов отбрасываются.
@@ -879,6 +922,37 @@ const H = typeof module === 'undefined' ? StudioHardware : require('./hardware.j
   function editDevice(p,id,patch) {
     if (!p.devices.some(d => d.id === id)) throw Error('Аппарат не найден.');
     return validate({...p,devices:p.devices.map(d => d.id === id ? {...d,...patch} : d)});
+  }
+
+  // Быстрая замена модели: маркировка сохраняется, положение подбирается заново,
+  // если новая ширина не влезает. Связи с исчезнувшими контактами удаляются.
+  function replacePart(p,id,part) {
+    if (!own(catalog.devices,part)) throw Error('Неизвестная позиция каталога.');
+    const device = p.devices.find(d => d.id === id);
+    if (!device) throw Error('Аппарат не найден.');
+    const spec = catalog.devices[part];
+    const fits = (row,slot) => slot >= 0 && slot + spec.width <= p.rows[row] &&
+      !p.devices.some(d => d.id !== id && d.row === row &&
+        slot < d.slot + catalog.devices[d.part].width && d.slot < slot + spec.width);
+    let {row,slot} = device;
+    if (!fits(row,slot)) {
+      let found = null;
+      for (let index = 0; index < p.rows.length && !found; index++) {
+        for (let start = 0; start + spec.width <= p.rows[index]; start++) {
+          if (fits(index,start)) { found = {row:index,slot:start}; break; }
+        }
+      }
+      if (!found) throw Error('Нет свободного места для ' + spec.width + ' мод.');
+      ({row,slot} = found);
+    }
+    const pins = new Set(spec.pins);
+    const devices = p.devices.map(d => d.id === id
+      ? {...d,part,row,slot,label:spec.name.slice(0,80)} : d);
+    const links = p.links.filter(link =>
+      (link.a.device !== id || pins.has(link.a.pin)) && (link.b.device !== id || pins.has(link.b.pin)));
+    const inlets = (p.inlets || (p.inlet ? [p.inlet] : [])).map(inlet => ({...inlet,
+      connections:(inlet.connections || []).filter(item => item.device !== id || pins.has(item.pin))}));
+    return validate({...p,devices,links,inlets,inlet:undefined});
   }
 
   // Копия аппарата: новое обозначение и ближайшее свободное место.
@@ -987,6 +1061,8 @@ const H = typeof module === 'undefined' ? StudioHardware : require('./hardware.j
     p=add(p,group10,'ap-g4',{row:0,slot:7});
     p=add(p,group16,'ap-g5',{row:1,slot:0});
     p=add(p,group10,'ap-g6',{row:1,slot:1});
+    p=add(p,'seTrv22pe','ap-pe',{row:1,slot:6});
+    p=editDevice(p,'ap-pe',{tag:'XPE1'});
     p=setTerminal(p,'ap-input','P1',{label:'1/L1',purpose:'Ввод L',section:'6'});
     p=setTerminal(p,'ap-input','P2',{label:'2/N',purpose:'Ввод N',section:'6'});
     p=connect(p,'ap-w1',{device:'ap-input',pin:'P2'},{device:'ap-rcd',pin:'P1'},'W1');
@@ -994,7 +1070,7 @@ const H = typeof module === 'undefined' ? StudioHardware : require('./hardware.j
     p={...p,supply:230,inlet:{id:'in-1',title:'Основной ввод',side:'top',x:120,y:54,system:'TN-C-S',
       cable:{mark:'ВВГнг(А)-LS',cores:3,section:6},
       connections:[{core:'L',device:'ap-input',pin:'P1'},{core:'N',device:'ap-input',pin:'P2'},
-        {core:'PE',device:'ap-input',pin:'P3'}]}};
+        {core:'PE',device:'ap-pe',pin:'P1'}]}};
     const groups=[{id:'ap-g1',name:'Розетки комнаты',consumer:'socket',power:1200,length:18,section:2.5},
       {id:'ap-g2',name:'Кухня',consumer:'socket',power:1600,length:12,section:2.5},
       {id:'ap-g3',name:'Освещение',consumer:'lighting',power:600,length:26,section:1.5},
@@ -1012,6 +1088,8 @@ const H = typeof module === 'undefined' ? StudioHardware : require('./hardware.j
     const meter=verifiedPart('meter',5,()=>true);
     p=add(p,meter,'of-meter',{row:0,slot:0});
     p=add(p,input,'of-input',{row:0,slot:5});
+    p=add(p,'seTrv22pe','of-pe',{row:2,slot:0});
+    p=editDevice(p,'of-pe',{tag:'XPE1'});
     for(let index=0;index<6;index++) {
       p=add(p,group,'of-g'+(index+1),{row:1,slot:index*2});
     }
@@ -1019,7 +1097,8 @@ const H = typeof module === 'undefined' ? StudioHardware : require('./hardware.j
     p=connect(p,'of-w2',{device:'of-input',pin:'P2'},{device:'of-g1',pin:'P1'},'W2');
     p={...p,supply:400,inlet:{id:'in-1',title:'Основной ввод',side:'top',x:200,y:54,system:'TN-S',
       cable:{mark:'ВВГнг(А)-LS',cores:5,section:10},
-      connections:['L1','L2','L3','N','PE'].map((core,index)=>({core,device:'of-input',pin:'P'+(index+1)}))}};
+      connections:[...['L1','L2','L3','N'].map((core,index)=>({core,device:'of-input',pin:'P'+(index+1)})),
+        {core:'PE',device:'of-pe',pin:'P1'}]}};
     return {...p,title:'Офисный щит, три фазы'};
   }
 
@@ -1050,6 +1129,9 @@ const H = typeof module === 'undefined' ? StudioHardware : require('./hardware.j
     p = editDevice(p,'hq-input',{tag:'QF0'});
     p = add(p,'abb2CSR255140R1404','hq-rcd',{row:0,slot:9});
     p = editDevice(p,'hq-rcd',{tag:'QD0'});
+    // Защитный проводник ввода идёт на PE-клеммник, а не на контакт автомата.
+    p = add(p,'seTrv22pe','hq-pe',{row:2,slot:0});
+    p = editDevice(p,'hq-pe',{tag:'XPE1'});
     const feeders = [['QF1','F1',2],['QF2','F2',4],['QF3','F3',6],['QF4','F4',8]];
     for (const [tag,id,slot] of feeders) {
       p = add(p,'abb2CDS252001R0325',id,{row:1,slot});
@@ -1066,12 +1148,15 @@ const H = typeof module === 'undefined' ? StudioHardware : require('./hardware.j
         length:28,cable:{mark:'ВВГнг(А)-LS',cores:3,section:2.5},side:'bottom',device:'F3',phase:'L3'}],
       inlets:[{id:'in-hq',title:'Основной ввод',role:'main',side:'top',x:120,y:54,system:'TN-C-S',
         cable:{mark:'ВВГнг(А)-LS',cores:5,section:10},
-        connections:['L1','L2','L3','N','PE'].map((core,index)=>({core,device:'hq-input',pin:'P'+(index+1)}))}] };
+        connections:[...['L1','L2','L3','N'].map((core,index)=>({core,device:'hq-input',pin:'P'+(index+1)})),
+          {core:'PE',device:'hq-pe',pin:'P1'}]}] };
     const branch = (id, tag, title, designation, location, x, y, inletTitle, lineData) => {
       let inside = {version:2,id,title,designation,kind:'sub',location,position:{x,y},supply:230,
         enclosure:null,rows:[12,12],devices:[],links:[],lines:[]};
       inside = add(inside,'abb2CDS252001R0325','inp'); inside = editDevice(inside,'inp',{tag:tag+'QF0'});
-      inside = add(inside,'abbESB2020N06','rcd'); inside = editDevice(inside,'rcd',{tag:tag+'QD0'});
+      // QD0 — устройство защитного отключения. ESB20-20N-06 — контактор, для дифавщиты не подходит.
+      inside = add(inside,'abbF202A','rcd'); inside = editDevice(inside,'rcd',{tag:tag+'QD0'});
+      inside = add(inside,'seTrv22pe','pe'); inside = editDevice(inside,'pe',{tag:tag+'XPE'});
       inside = add(inside,'abb2CDS251001R0165',tag+'Q1'); inside = editDevice(inside,tag+'Q1',{tag:tag+'Q1'});
       inside = add(inside,'abb2CDS251001R0105',tag+'Q2'); inside = editDevice(inside,tag+'Q2',{tag:tag+'Q2'});
       inside = add(inside,'abb2CDS251001R0165',tag+'Q3'); inside = editDevice(inside,tag+'Q3',{tag:tag+'Q3'});
@@ -1080,7 +1165,7 @@ const H = typeof module === 'undefined' ? StudioHardware : require('./hardware.j
         device:tag+'Q'+(index+1)}))};
       inside = normalizeBoard({...inside, inlets:[{id:'in-'+id,title:inletTitle,role:'main',side:'top',x:120,y:54,
         system:'TN-C-S',cable:{mark:'ВВГнг(А)-LS',cores:3,section:inletTitle.includes('Резерв')?4:6},
-        connections:[{core:'L',device:'inp',pin:'P1'},{core:'N',device:'inp',pin:'P2'},{core:'PE',device:'inp',pin:'P3'}]}]});
+        connections:[{core:'L',device:'inp',pin:'P1'},{core:'N',device:'inp',pin:'P2'},{core:'PE',device:'pe',pin:'P1'}]}]});
       return validate({...p, boards:[...(p.boards||[]), inside]});
     };
     p = branch('board-2','F1','Щит первого этажа','ЩЭ-1','Первый этаж, ниша',60,520,'Основной ввод',[
@@ -1329,12 +1414,13 @@ const H = typeof module === 'undefined' ? StudioHardware : require('./hardware.j
       })}));
   }
 
-  return {catalog,geometry,wireColors,phases,supplyNames,empty,validate,add,move,editDevice,remove,connect,disconnect,renameLink,editLink,bom,
+  return {catalog,geometry,wireColors,phases,supplyNames,empty,validate,add,move,editDevice,replacePart,remove,connect,disconnect,renameLink,editLink,bom,
     addMounting,editMounting,removeMounting,moveMounting,fixMountings,setCase,hardware:H,
     placeDevice,alignDevices,setWireRoute,clearWireRoutes,moveWireLabel,resetWireLabel,
     ensureBusbars,addBridge,removeBridge,
     diagram,history,record,undo,redo,zoom,snap,railTarget,csvCell,demo,demos,terminals,terminalRows,setTerminal,
     phaseSummary,phaseWarnings,diagramPositions,inletCores,inletTarget,inletChecks,inletSides,earthing,coreColors,cableMarks,duplicateDevice,sourceOf,
+    protectiveFaults,readyForInstall,documentStatus,switchingKinds,
     allBoards,boardOf,switchBoard,editBoard,addBoard,duplicateBoard,removeBoard,moveBoard,
     connectBoards,editBoardLink,disconnectBoards,stripBoard,setBoardPosition,
     tagConflicts,uniqueTags,houseDemo,boardCycles,layingCodes,insulations,linkRoles,linkKinds,

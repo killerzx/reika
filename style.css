@@ -47,8 +47,12 @@ form{display:grid;gap:8px}
 .editor h1{font-size:clamp(28px,4vw,49px)}
 .editor h2{font-size:18px}.editor h3{font-size:15px}
 .editor-status{min-height:1.6em}
+.safety-bar{margin:6px 0 0;padding:10px 12px;border:1px solid #b3261e;border-left-width:5px;border-radius:8px;background:#fdecea;color:#7f1d1a;font:600 13px/1.45 system-ui}
+.safety-bar strong{display:block;margin-bottom:2px}
 .editor-grid{display:grid;grid-template-columns:208px minmax(0,1fr) 230px;gap:12px;align-items:start}
 .editor-side,.canvas-card,.records{background:var(--white);border:1px solid var(--line);border-radius:12px;padding:13px;min-width:0}
+.full-catalog-open{width:100%;margin:0 0 8px;border:1px solid #0f6658;background:#eef7f4;color:#0b5146;border-radius:8px;padding:9px 10px;font:600 13px system-ui;cursor:pointer;text-align:left}
+.full-catalog-open:hover{background:#e0f0eb}
 .parts{display:grid;gap:6px;max-height:490px;overflow:auto;margin-top:8px;padding:2px}
 .part{text-align:left;overflow-wrap:anywhere}.part small{display:block;color:var(--muted);font-size:11px}
 .canvas-tools{display:flex;align-items:center;gap:5px;flex-wrap:wrap;margin-bottom:8px}.canvas-tools button{padding:5px 8px}
@@ -309,3 +313,31 @@ table.mini th,table.mini td{border-bottom:1px solid #e2ebe8;padding:3px 4px;text
   background:#fff;border:1px solid #c9d4d0;border-radius:10px;box-shadow:0 12px 32px rgba(20,40,40,.24)}
 .mount-menu button{text-align:left;border:0;background:#fff;padding:8px 10px;border-radius:6px;font:inherit;font-size:13px;cursor:pointer}
 .mount-menu button:hover,.mount-menu button:focus-visible{background:#e8f2ef}
+
+/* Обратная связь: компактная кнопка и диалог. */
+.feedback-fab{position:fixed;right:18px;bottom:18px;z-index:900;display:flex;align-items:center;gap:6px;
+  border:1px solid #2c6f63;background:#0f6658;color:#fff;border-radius:999px;padding:10px 16px;
+  font:600 13px system-ui;cursor:pointer;box-shadow:0 10px 26px rgba(10,40,35,.28)}
+.feedback-fab:hover{background:#0c5449}
+.feedback-fab:focus-visible{outline:3px solid #7fd3c1;outline-offset:2px}
+.feedback-drop img{flex:none}
+dialog.feedback-dialog{width:min(860px,94vw);max-height:92vh;margin:auto;padding:0;border:1px solid #cbd8d4;
+  border-radius:14px;background:#fff;color:#17211f;box-shadow:0 24px 64px rgba(10,30,28,.35)}
+dialog.feedback-dialog::backdrop{background:rgba(10,28,26,.5)}
+dialog.feedback-dialog .ep-dialog-head{display:flex;align-items:center;justify-content:space-between;
+  gap:12px;padding:14px 18px;border-bottom:1px solid #dbe4e2}
+dialog.feedback-dialog .ep-dialog-head h2{margin:0;font-size:18px}
+dialog.feedback-dialog .ep-dialog-body{padding:16px 18px;overflow:auto}
+dialog.feedback-dialog .ep-dialog-foot{display:flex;justify-content:flex-end;gap:8px;flex-wrap:wrap;
+  padding:12px 18px;border-top:1px solid #dbe4e2;background:#f7faf9}
+dialog.feedback-dialog label{display:grid;gap:3px;font-size:12px;color:#5f6f6c}
+dialog.feedback-dialog input:not([type=checkbox]),dialog.feedback-dialog select,
+dialog.feedback-dialog textarea{width:100%;padding:8px 9px;border:1px solid #c8d5d2;border-radius:8px;
+  font:13px system-ui;background:#fff;color:#17211f}
+dialog.feedback-dialog .ep-field-grid{display:grid;grid-template-columns:1fr 1fr 1fr;gap:10px}
+@media (max-width:680px){dialog.feedback-dialog .ep-field-grid{grid-template-columns:1fr}}
+.feedback-mine{margin-top:24px;display:grid;gap:12px}
+@media (max-width:600px){
+  .feedback-fab{right:12px;bottom:12px;padding:9px 13px;font-size:12.5px}
+}
+@media print{.feedback-fab{display:none!important}}

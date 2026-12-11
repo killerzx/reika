@@ -40,6 +40,9 @@ const StudioCatalog = (() => {
     combBus: Object.freeze({name:'Гребенчатая шина', prefix:'X', color:'gray'}),
     grommet: Object.freeze({name:'Кабельный ввод', prefix:'', color:'gray'}),
     endStop: Object.freeze({name:'Ограничитель', prefix:'', color:'gray'}),
+    // Позиции импортированного каталога Schneider Electric: розетки, рамки, выключатели
+    // и прочие изделия с сайта. Ширина условная, пока не задана по паспорту.
+    accessory: Object.freeze({name:'Электроустановочное изделие', prefix:'XA', color:'gray'}),
   });
 
   // Schematic endpoints express only project links; they are not manufacturer terminal maps.

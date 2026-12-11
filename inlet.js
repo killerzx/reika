@@ -121,13 +121,33 @@ const StudioInlet = (() => {
     return inletsOf(project).map(inlet => build(project, inlet)).filter(Boolean);
   }
 
-  // Автоматическое подключение: жилы идут по порядку на клеммы вводного аппарата.
+  // Клеммник защитного проводника: тип terminal, в названии есть PE.
+  function peTerminal(project) {
+    return project.devices.find(device => {
+      const part = M.catalog.devices[device.part] || {};
+      return part.kind === 'terminal' && /(^|\W)PE(\W|$)|PE-клемм/i.test(String(part.name || ''));
+    });
+  }
+
+  // Автоматическое подключение: фазные жилы и N идут по порядку на клеммы вводного аппарата,
+  // PE — только на PE-клеммник. Защитный проводник не ставится на контакт коммутационного аппарата.
   function autoConnections(project, inlet = project.inlet) {
     const device = M.inletTarget(project);
-    if (!device) return [];
-    const pins = M.catalog.devices[device.part].pins;
     const cores = M.inletCores(project, inlet);
-    return cores.map((core, index) => pins[index] ? {core:core.name, device:device.id, pin:pins[index]} : null).filter(Boolean);
+    const out = [];
+    if (device) {
+      const pins = [...M.catalog.devices[device.part].pins];
+      let index = 0;
+      for (const core of cores) {
+        if (core.name === 'PE' || core.name === 'PEN') continue;
+        if (!pins[index]) continue;
+        out.push({core:core.name, device:device.id, pin:pins[index++]});
+      }
+    }
+    const pe = cores.find(core => core.name === 'PE');
+    const terminal = pe ? peTerminal(project) : undefined;
+    if (pe && terminal) out.push({core:'PE', device:terminal.id, pin:'P1'});
+    return out;
   }
 
   function freePin(project, deviceId, inlet) {
@@ -138,7 +158,7 @@ const StudioInlet = (() => {
     return pins.find(pin => !used.has(pin)) || pins[0];
   }
 
-  return {blockOf, blocks, boardOf, entry, pathOf, length, build, all, autoConnections, autoSection, freePin};
+  return {blockOf, blocks, boardOf, entry, pathOf, length, build, all, autoConnections, autoSection, freePin, peTerminal};
 })();
 
 if (typeof module !== 'undefined') module.exports = StudioInlet;

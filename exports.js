@@ -27,6 +27,64 @@ const StudioExports = (() => {
     return check.pairs ? 'Проверка полная, найдено наложений: '+check.pairs : 'Проверка полная, наложений нет';
   }
 
+  // В браузере StudioHardware — глобальная переменная скрипта, а не поле window.
+  function hardwareModule() {
+    if (typeof module !== 'undefined') { try { return require('./hardware.js'); } catch { return null; } }
+    try { return typeof StudioHardware !== 'undefined' ? StudioHardware : null; } catch { return null; }
+  }
+
+  // Статус данных: импортированная позиция магазина не равна паспорту производителя.
+  function statusText(part) {
+    return part.status === 'template' ? 'Условный шаблон'
+      : part.status === 'rounded' ? 'Посадочное место округлено'
+      : part.status === 'imported' ? 'Каталог: характеристики не подтверждены'
+      : part.status === 'user' ? 'Своё оборудование'
+      : 'Данные производителя';
+  }
+
+  // Монтажные изделия и перемычки: заглушки, фиксаторы, шины N/PE, каналы,
+  // рейки, сальники и крепёж, которые стоят в проекте.
+  function mountingItems(p) {
+    const H = hardwareModule();
+    const rows = [];
+    for (const board of M.allBoards(p)) {
+      const counts = new Map();
+      for (const item of (board.mountings || [])) {
+        if (!item || !item.type) continue;
+        const entry = counts.get(item.type) || {type:item.type, items:[]};
+        entry.items.push(item);
+        counts.set(item.type, entry);
+      }
+      for (const {type, items} of counts.values()) {
+        const spec = H ? H.types[type] : null;
+        rows.push({
+          board: board.designation,
+          type,
+          name: spec ? spec.name : type,
+          category: spec ? (spec.category || 'Монтаж') : 'Монтаж',
+          brand: spec ? (spec.brand || '') : '',
+          sku: spec ? (spec.sku || '') : '',
+          quantity: items.length,
+          tags: items.map(item => item.label).filter(Boolean).join(', '),
+          places: items.map(item => item.x + ',' + item.y).join('; '),
+          notes: items.map(item => item.note).filter(Boolean).join('; '),
+          source: spec ? (spec.source || '') : '',
+          confirmed: !!(spec && spec.typical === false),
+        });
+      }
+      for (const [index, bridge] of (board.bridges || []).entries()) {
+        rows.push({
+          board: board.designation, type:'bridge',
+          name:'Перемычка клеммников, ' + bridge.poles + ' полюсов', category:'Перемычки',
+          brand: bridge.sku ? 'Schneider Electric' : '', sku: bridge.sku || '', quantity: 1,
+          tags: 'Перемычка ' + (index + 1), places:'', notes:'Уровень ' + bridge.level + ', клеммников ' + bridge.devices.length,
+          source:'', confirmed:false,
+        });
+      }
+    }
+    return rows;
+  }
+
   function multiModule() {
     try { return typeof module === 'undefined' ? (globalThis.StudioMulti || null) : require('./multi.js'); }
     catch { return null; }
@@ -77,6 +135,15 @@ const StudioExports = (() => {
       ['Кабельный журнал', 'Групповые и межщитовые линии']];
   }
 
+  function mountingTable(p) {
+    const rows = [['Щит','Маркировка','Тип изделия','Наименование','Производитель','Артикул','Кол-во','Позиция, мм','Примечание','Источник']];
+    for (const item of mountingItems(p)) {
+      rows.push([item.board, item.tags, item.category, item.name, item.brand, item.sku,
+        item.quantity, item.places, item.notes, item.source]);
+    }
+    return rows;
+  }
+
   function records(p,routes) {
     const enclosure = M.catalog.enclosures[p.enclosure];
     const byId = new Map(p.devices.map(device=>[device.id,device]));
@@ -88,7 +155,8 @@ const StudioExports = (() => {
       return unit.tag+' · '+pin+(passport?' («'+passport+'»)':'');
     };
     const projectRows = [['Параметр','Значение'],
-      ['Проект',p.title],['Статус',status],
+      ['Проект',p.title],['Статус',M.documentStatus ? M.documentStatus(p) : status],
+      ['Замечания по защитному проводнику',(M.protectiveFaults ? M.protectiveFaults(p) : []).map(f=>f.boardTitle+' · '+f.tag+' · '+f.pin+' ('+f.core+')').join('; ')||'нет'],
       ['Корпус',enclosure ? [enclosure.brand,enclosure.name,enclosure.sku].filter(Boolean).join(' · ') : 'Пользовательские рейки'],
       ['Источник данных корпуса',enclosure?.source||''],['Рейки, число мест',p.rows.join(' / ')],
       ['Сеть',p.supply===undefined?'Не указана':(M.supplyNames[p.supply]||p.supply)],
@@ -104,9 +172,11 @@ const StudioExports = (() => {
       ['Порты', 'Обозначения условные. Сверьте клеммы с паспортом конкретного артикула.']];
     const bom = [['Маркировка','Аппарат','Производитель','Артикул','Модулей','Кол-во','Паспортная ширина, мм','Номиналы','Статус данных','Источник'],
       ...M.bom(p).map(part=>[part.tags.join(', '),part.name,part.brand,part.sku,part.width,part.quantity,part.widthMm,part.rating,
-        part.status==='template'?'Условный шаблон':part.status==='rounded'?'Посадочное место округлено':'Данные производителя',part.source]),
+        statusText(part),part.source]),
       ...(p.inlets||(p.inlet?[p.inlet]:[])).map(inlet=>[inlet.title,'Кабель '+inlet.cable.mark,'—','—','—',1,'—',
         inlet.cable.cores+'×'+String(inlet.cable.section).replace('.',',')+' мм² · '+inlet.system,'Задание проектировщика','Параметры ввода в проекте']),
+      ...mountingItems(p).map(item=>[item.board+' · '+(item.tags||item.category),item.name,item.brand,item.sku,'—',item.quantity,'—',
+        item.type==='bridge'?'Монтажное изделие':item.category,item.type==='bridge'?'Перемычка':(item.brand?'Данные производителя':'Типоразмер по IEC'),item.source]),
       ];
     const colors={blue:'Синий',red:'Красный',green:'Зелёный',gray:'Серый',orange:'Оранжевый',purple:'Фиолетовый'};
     const coreColors={L:'Коричневый',L1:'Коричневый',L2:'Чёрный',L3:'Серый',N:'Синий',PE:'Жёлто-зелёный',PEN:'Жёлто-зелёный'};
@@ -158,6 +228,7 @@ const StudioExports = (() => {
       {name:'Оборудование по щитам', widths:[16,30,22,22,12,10,20,24], rows:boardBomTable(p)},
       {name:'Комплект схем', widths:[40,80], rows:schemeList(p)},
       {name:'Межщитовые линии', widths:[14,30,30,8,22,10,10,10,10,16], rows:boardLinkTable(p)},
+      {name:'Монтажные изделия', widths:[12,30,26,40,22,20,10,24,34,50], rows:mountingTable(p)},
     ];
   }
 
@@ -683,11 +754,17 @@ const StudioExports = (() => {
         use(boardsSheet.rows).map(row=>row.slice(0,6)),'Нагрузка — с учётом нижестоящих щитов.',fonts),
       ...reportPages(p,'МЕЖЩИТОВЫЕ ЛИНИИ',[['Марка',50],['Откуда',148],['Куда',148],['Ф',24],['Кабель',92],['мм²',34],['м',30],['А',30],['ΔU %',38],['Проверка',58]],
         use(linksSheet.rows),'Автосечение и проверки — по IEC 60364-5-52.',fonts),
+      // Пустой лист не печатается: без монтажных изделий раздела нет.
+      ...(mountingTable(p).length > 1 ? reportPages(p,'МОНТАЖНЫЕ ИЗДЕЛИЯ',
+        [['Щит',52],['Маркировка',104],['Наименование',222],['Артикул',86],['Кол.',32],['Примечание',210]],
+        use(mountingTable(p)).map(row => [row[0], row[1], row[3], row[5], row[6], row[8]]),
+        'Заглушки, фиксаторы, шины N/PE, каналы, рейки, сальники и перемычки. Позиции — в единицах эскиза.',fonts) : []),
     ],fonts);
   }
 
   return {xlsx,dxf,pdf,
-    internals:{writePdf,pdfPage,reportPages,wrap,parseFont,paper,status,drawingPage,panelDrawing,collisionStatus,drawingLabels}};
+    internals:{writePdf,pdfPage,reportPages,wrap,parseFont,paper,status,drawingPage,panelDrawing,collisionStatus,drawingLabels,
+      mountingItems,mountingTable,statusText}};
 })();
 
 if (typeof module !== 'undefined') module.exports = StudioExports;

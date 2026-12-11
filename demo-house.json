@@ -42,6 +42,14 @@
       "label": "DS201 C40 A30"
     },
     {
+      "id": "hq-pe",
+      "part": "seTrv22pe",
+      "row": 2,
+      "slot": 0,
+      "tag": "XPE1",
+      "label": "Linergy TR NSYTRV22PE PE 2,5 мм²"
+    },
+    {
       "id": "F1",
       "part": "abb2CDS252001R0325",
       "row": 1,
@@ -100,6 +108,162 @@
       }
     }
   ],
+  "mountings": [
+    {
+      "id": "mount-backPanel-20-20",
+      "type": "backPanel",
+      "x": 20,
+      "y": 20,
+      "w": 560,
+      "h": 700,
+      "rotation": 0,
+      "label": "Монтажная панель",
+      "note": "",
+      "coverOpen": false
+    },
+    {
+      "id": "mount-dinRail-30-80",
+      "type": "dinRail",
+      "x": 30,
+      "y": 80,
+      "w": 520,
+      "h": 35,
+      "rotation": 0,
+      "label": "Рейка 1",
+      "note": "",
+      "coverOpen": false
+    },
+    {
+      "id": "mount-dinRail-30-230",
+      "type": "dinRail",
+      "x": 30,
+      "y": 230,
+      "w": 520,
+      "h": 35,
+      "rotation": 0,
+      "label": "Рейка 2",
+      "note": "",
+      "coverOpen": false
+    },
+    {
+      "id": "mount-dinRail-30-380",
+      "type": "dinRail",
+      "x": 30,
+      "y": 380,
+      "w": 520,
+      "h": 35,
+      "rotation": 0,
+      "label": "Рейка 3",
+      "note": "",
+      "coverOpen": false
+    },
+    {
+      "id": "mount-duct40-30-20",
+      "type": "duct40",
+      "x": 30,
+      "y": 20,
+      "w": 550,
+      "h": 40,
+      "rotation": 0,
+      "label": "Канал ввода сверху",
+      "note": "",
+      "coverOpen": false
+    },
+    {
+      "id": "mount-duct60-30-180",
+      "type": "duct60",
+      "x": 30,
+      "y": 180,
+      "w": 550,
+      "h": 40,
+      "rotation": 0,
+      "label": "Канал над рейкой 2",
+      "note": "",
+      "coverOpen": false
+    },
+    {
+      "id": "mount-duct40-30-330",
+      "type": "duct40",
+      "x": 30,
+      "y": 330,
+      "w": 550,
+      "h": 30,
+      "rotation": 0,
+      "label": "Канал над рейкой 3",
+      "note": "",
+      "coverOpen": false
+    },
+    {
+      "id": "mount-duct40-560-20",
+      "type": "duct40",
+      "x": 560,
+      "y": 20,
+      "w": 40,
+      "h": 680,
+      "rotation": 0,
+      "label": "Боковой канал",
+      "note": "",
+      "coverOpen": false
+    },
+    {
+      "id": "mount-busN-30-700",
+      "type": "busN",
+      "x": 30,
+      "y": 700,
+      "w": 180,
+      "h": 12,
+      "rotation": 0,
+      "label": "Шина N",
+      "note": "",
+      "coverOpen": false
+    },
+    {
+      "id": "mount-busPE-250-700",
+      "type": "busPE",
+      "x": 250,
+      "y": 700,
+      "w": 180,
+      "h": 12,
+      "rotation": 0,
+      "label": "Шина PE",
+      "note": "",
+      "coverOpen": false
+    },
+    {
+      "id": "mount-terminal-470-660",
+      "type": "terminal",
+      "x": 470,
+      "y": 660,
+      "w": 7,
+      "h": 60,
+      "rotation": 0,
+      "label": "Клемма ввода",
+      "note": "",
+      "coverOpen": false
+    },
+    {
+      "id": "mount-glandM20-520-760",
+      "type": "glandM20",
+      "x": 520,
+      "y": 760,
+      "w": 26,
+      "h": 26,
+      "rotation": 0,
+      "label": "Сальник M20",
+      "note": "",
+      "coverOpen": false
+    }
+  ],
+  "case": {
+    "width": 600,
+    "height": 800,
+    "depth": 200,
+    "material": "steel",
+    "ip": "IP31",
+    "ventilation": "none",
+    "enclosure": "",
+    "typical": true
+  },
   "lines": [
     {
       "id": "hl-1",
@@ -191,8 +355,8 @@
         },
         {
           "core": "PE",
-          "device": "hq-input",
-          "pin": "P5"
+          "device": "hq-pe",
+          "pin": "P1"
         }
       ]
     }
@@ -234,8 +398,8 @@
       },
       {
         "core": "PE",
-        "device": "hq-input",
-        "pin": "P5"
+        "device": "hq-pe",
+        "pin": "P1"
       }
     ]
   },
@@ -268,17 +432,25 @@
         },
         {
           "id": "rcd",
-          "part": "abbESB2020N06",
+          "part": "abbF202A",
           "row": 0,
           "slot": 2,
           "tag": "F1QD0",
-          "label": "ESB20-20N-06"
+          "label": "F202 A-40/0,03"
+        },
+        {
+          "id": "pe",
+          "part": "seTrv22pe",
+          "row": 0,
+          "slot": 4,
+          "tag": "F1XPE",
+          "label": "Linergy TR NSYTRV22PE PE 2,5 мм²"
         },
         {
           "id": "F1Q1",
           "part": "abb2CDS251001R0165",
           "row": 0,
-          "slot": 3,
+          "slot": 5,
           "tag": "F1Q1",
           "label": "S201 1P · B16"
         },
@@ -286,7 +458,7 @@
           "id": "F1Q2",
           "part": "abb2CDS251001R0105",
           "row": 0,
-          "slot": 4,
+          "slot": 6,
           "tag": "F1Q2",
           "label": "S201 1P · B10"
         },
@@ -294,7 +466,7 @@
           "id": "F1Q3",
           "part": "abb2CDS251001R0165",
           "row": 0,
-          "slot": 5,
+          "slot": 7,
           "tag": "F1Q3",
           "label": "S201 1P · B16"
         }
@@ -391,8 +563,8 @@
             },
             {
               "core": "PE",
-              "device": "inp",
-              "pin": "P3"
+              "device": "pe",
+              "pin": "P1"
             }
           ]
         }
@@ -424,8 +596,8 @@
           },
           {
             "core": "PE",
-            "device": "inp",
-            "pin": "P3"
+            "device": "pe",
+            "pin": "P1"
           }
         ]
       }
@@ -458,17 +630,25 @@
         },
         {
           "id": "rcd",
-          "part": "abbESB2020N06",
+          "part": "abbF202A",
           "row": 0,
           "slot": 2,
           "tag": "F2QD0",
-          "label": "ESB20-20N-06"
+          "label": "F202 A-40/0,03"
+        },
+        {
+          "id": "pe",
+          "part": "seTrv22pe",
+          "row": 0,
+          "slot": 4,
+          "tag": "F2XPE",
+          "label": "Linergy TR NSYTRV22PE PE 2,5 мм²"
         },
         {
           "id": "F2Q1",
           "part": "abb2CDS251001R0165",
           "row": 0,
-          "slot": 3,
+          "slot": 5,
           "tag": "F2Q1",
           "label": "S201 1P · B16"
         },
@@ -476,7 +656,7 @@
           "id": "F2Q2",
           "part": "abb2CDS251001R0105",
           "row": 0,
-          "slot": 4,
+          "slot": 6,
           "tag": "F2Q2",
           "label": "S201 1P · B10"
         },
@@ -484,7 +664,7 @@
           "id": "F2Q3",
           "part": "abb2CDS251001R0165",
           "row": 0,
-          "slot": 5,
+          "slot": 7,
           "tag": "F2Q3",
           "label": "S201 1P · B16"
         }
@@ -581,8 +761,8 @@
             },
             {
               "core": "PE",
-              "device": "inp",
-              "pin": "P3"
+              "device": "pe",
+              "pin": "P1"
             }
           ]
         }
@@ -614,8 +794,8 @@
           },
           {
             "core": "PE",
-            "device": "inp",
-            "pin": "P3"
+            "device": "pe",
+            "pin": "P1"
           }
         ]
       }
@@ -648,17 +828,25 @@
         },
         {
           "id": "rcd",
-          "part": "abbESB2020N06",
+          "part": "abbF202A",
           "row": 0,
           "slot": 2,
           "tag": "GQD0",
-          "label": "ESB20-20N-06"
+          "label": "F202 A-40/0,03"
+        },
+        {
+          "id": "pe",
+          "part": "seTrv22pe",
+          "row": 0,
+          "slot": 4,
+          "tag": "GXPE",
+          "label": "Linergy TR NSYTRV22PE PE 2,5 мм²"
         },
         {
           "id": "GQ1",
           "part": "abb2CDS251001R0165",
           "row": 0,
-          "slot": 3,
+          "slot": 5,
           "tag": "GQ1",
           "label": "S201 1P · B16"
         },
@@ -666,7 +854,7 @@
           "id": "GQ2",
           "part": "abb2CDS251001R0105",
           "row": 0,
-          "slot": 4,
+          "slot": 6,
           "tag": "GQ2",
           "label": "S201 1P · B10"
         },
@@ -674,7 +862,7 @@
           "id": "GQ3",
           "part": "abb2CDS251001R0165",
           "row": 0,
-          "slot": 5,
+          "slot": 7,
           "tag": "GQ3",
           "label": "S201 1P · B16"
         }
@@ -755,8 +943,8 @@
             },
             {
               "core": "PE",
-              "device": "inp",
-              "pin": "P3"
+              "device": "pe",
+              "pin": "P1"
             }
           ]
         }
@@ -788,8 +976,8 @@
           },
           {
             "core": "PE",
-            "device": "inp",
-            "pin": "P3"
+            "device": "pe",
+            "pin": "P1"
           }
         ]
       }
@@ -822,17 +1010,25 @@
         },
         {
           "id": "rcd",
-          "part": "abbESB2020N06",
+          "part": "abbF202A",
           "row": 0,
           "slot": 2,
           "tag": "BQD0",
-          "label": "ESB20-20N-06"
+          "label": "F202 A-40/0,03"
+        },
+        {
+          "id": "pe",
+          "part": "seTrv22pe",
+          "row": 0,
+          "slot": 4,
+          "tag": "BXPE",
+          "label": "Linergy TR NSYTRV22PE PE 2,5 мм²"
         },
         {
           "id": "BQ1",
           "part": "abb2CDS251001R0165",
           "row": 0,
-          "slot": 3,
+          "slot": 5,
           "tag": "BQ1",
           "label": "S201 1P · B16"
         },
@@ -840,7 +1036,7 @@
           "id": "BQ2",
           "part": "abb2CDS251001R0105",
           "row": 0,
-          "slot": 4,
+          "slot": 6,
           "tag": "BQ2",
           "label": "S201 1P · B10"
         },
@@ -848,7 +1044,7 @@
           "id": "BQ3",
           "part": "abb2CDS251001R0165",
           "row": 0,
-          "slot": 5,
+          "slot": 7,
           "tag": "BQ3",
           "label": "S201 1P · B16"
         }
@@ -929,8 +1125,8 @@
             },
             {
               "core": "PE",
-              "device": "inp",
-              "pin": "P3"
+              "device": "pe",
+              "pin": "P1"
             }
           ]
         }
@@ -962,8 +1158,8 @@
           },
           {
             "core": "PE",
-            "device": "inp",
-            "pin": "P3"
+            "device": "pe",
+            "pin": "P1"
           }
         ]
       }
@@ -1095,5 +1291,10 @@
       "calcMode": "auto"
     }
   ],
-  "activeBoard": "board-1"
+  "activeBoard": "board-1",
+  "source": {
+    "mode": "transformer",
+    "kVA": 400,
+    "uk": 4
+  }
 }

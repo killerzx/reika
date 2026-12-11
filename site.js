@@ -3,7 +3,12 @@
 const page=document.getElementById('page');
 const localKey='reika-v2-local';
 let routeToken=0, editor, currentUrl=location.pathname+location.hash;
-const hosted=/^https?:$/.test(location.protocol);
+// Публичная статическая сборка: без входа, облака и обращений.
+const staticDemo=window.REIKA_STATIC===true;
+const hosted=!staticDemo&&/^https?:$/.test(location.protocol);
+// Импортированные карточки Schneider Electric восстанавливаются до загрузки проекта:
+// иначе сохранённый проект с такой позицией не пройдёт проверку формата.
+try { if (typeof StudioCatPanel !== 'undefined') StudioCatPanel.hydrate(); } catch {}
 
 function navigate(route){
   const target=hosted?(route==='home'?'/':'/'+route):'#'+route;
@@ -103,6 +108,14 @@ function accountForms() {
       page.querySelector('#account-status').textContent='';
     };
   }
+  // Пилот: регистрация только по приглашению, ссылка приходит от владельца.
+  const inviteToken=new URLSearchParams(location.search).get('invite')||'';
+  if(inviteToken){
+    for(const control of page.querySelectorAll('[data-auth-mode]'))control.setAttribute('aria-pressed',String(control.dataset.authMode==='register'));
+    for(const key of ['login','register'])page.querySelector('#'+key).hidden=key!=='register';
+    const hint=page.querySelector('#register h2');
+    if(hint)hint.textContent='Регистрация по приглашению';
+  }
   for(const key of ['login','register']) {
     const form=page.querySelector('#'+key);
     form.onsubmit=async e=>{
@@ -110,7 +123,8 @@ function accountForms() {
       const button=form.querySelector('button'), status=page.querySelector('#account-status');
       button.disabled=true;
       try {
-        await api('/auth/'+key,'POST',Object.fromEntries(new FormData(form)));
+        await api('/auth/'+key,'POST',{...Object.fromEntries(new FormData(form)),
+          ...(key==='register'&&inviteToken?{invite:inviteToken}:{})});
         if(form.isConnected) showPage();
       } catch(error) {status.textContent=error.message;}
       finally {button.disabled=false;}
@@ -167,6 +181,11 @@ async function account(token) {
     const needle=search.value.toLowerCase().trim();
     for(const card of cards.querySelectorAll('[data-project-title]'))card.hidden=!card.dataset.projectTitle.includes(needle);
   };
+  // Обращения пользователя и история улучшений.
+  if(typeof StudioFeedback!=='undefined'){
+    StudioFeedback.mountMine(page);
+    StudioFeedback.mountWhatsNew(page);
+  }
 }
 
 function showEditor(initial,save,demo,options={}) {
@@ -238,7 +257,15 @@ async function showPage() {
     if(route==='catalog')return catalogPage();
     if(route==='docs'){page.innerHTML=docs;return;}
     if(route==='pricing'){page.innerHTML=pricing;return;}
-    if(route==='account'){page.replaceChildren(node('p','Загрузка кабинета…','loading'));await account(token);return;}
+    if(route==='account'){
+      if(staticDemo){
+        page.innerHTML=`<section class="marketing"><p class="eyebrow">Публичная демонстрация</p><h1>Личный кабинет не входит в демо</h1>
+        <p>Здесь работает только редактор. Проекты сохраняются в этом браузере. Регистрация, вход и облачное хранение доступны в серверной версии «Рейка PRO».</p>
+        <div class="group"><a class="button primary" href="#demo">Открыть демо</a><a class="button" href="#local">Работать локально</a></div></section>`;
+        return;
+      }
+      page.replaceChildren(node('p','Загрузка кабинета…','loading'));await account(token);return;
+    }
     if(route==='editor'&&id){
       page.replaceChildren(node('p','Загрузка проекта…','loading'));
       let {record}=await api('/projects/'+encodeURIComponent(decodeURIComponent(id)));
@@ -307,4 +334,30 @@ document.addEventListener('click',event=>{
 });
 window.addEventListener('popstate',()=>{if(currentUrl!==location.pathname+location.hash)showPage();});
 window.addEventListener('hashchange',()=>{if(currentUrl!==location.pathname+location.hash)showPage();});
-showPage();
+
+// Позиции, добавленные владельцем в панели, доступны в редакторе без правки кода.
+async function loadPlatformCatalog(){
+  if(staticDemo||!/^https?:$/.test(location.protocol))return;
+  try{
+    const response=await fetch('/api/catalog',{credentials:'same-origin'});
+    if(!response.ok)return;
+    const data=await response.json();
+    for(const item of data.items||[]){
+      const key='plat-'+String(item.id).replace(/[^a-z0-9-]/gi,'').slice(0,40);
+      if(Studio.catalog.devices[key])continue;
+      const prefix={breaker:'QF',rcd:'QD',rcbo:'QFD',distributionBlock:'XD',accessory:'XA'}[item.kind]||'Q';
+      Studio.catalog.devices[key]={name:item.name,brand:item.brand||'Каталог',sku:item.sku,
+        kind:item.kind,width:Math.max(1,Number(item.width)||1),prefix,
+        color:item.kind==='accessory'?'gray':item.kind==='breaker'?'blue':'teal',
+        rating:item.rating||'',widthMm:null,source:item.source||'',category:'Каталог платформы',
+        status:item.status,calcAllowed:!!item.calcAllowed,pins:['P1','P2'],pinStatus:'schematic',
+        imported:item.status!=='documented',passportConfirmed:item.status==='documented',platformId:item.id};
+    }
+  }catch{}
+}
+
+(async()=>{
+  await loadPlatformCatalog();
+  showPage();
+  if(!staticDemo&&typeof StudioFeedback!=='undefined') StudioFeedback.mountFab();
+})();
