@@ -194,7 +194,7 @@
 .ep-panel-head .icon{width:26px;height:24px;min-height:24px;padding:0;font-size:13px;border-color:transparent;color:var(--ep-faint)}
 .ep-panel-body{flex:1;min-height:0;overflow:auto;padding:10px}
 .ep-left .ep-panel-body{padding:9px}
-.ep-right .ep-panel-body{padding:0 10px 14px}
+.ep-right .ep-panel-body{padding:0 10px 64px}
 
 /* ---------- Библиотека ---------- */
 .ep-lib-search{position:relative;margin-bottom:7px}
@@ -444,7 +444,7 @@ body:has(.ep-shell) .editor{min-height:0}
   .ep-actions{flex:0 0 auto;overflow:visible}
   .ep-actions button:not(.primary),.ep-actions .sep{display:none}
   .ep-actions .primary{padding:0 10px}
-  .ep-tools .icon[data-ep=fullscreen],.ep-tools .icon[data-ep=left],.ep-tools .icon[data-ep=right]{display:none}
+  .ep-tools .icon[data-ep=fullscreen],.ep-tools .icon[data-ep=right]{display:none}
   .ep-actions .hide-sm{display:none}
   .ep-stage .ep-adv{display:none!important}
   .ep-view-head .group{display:none}
@@ -466,5 +466,10 @@ body:has(.ep-shell) .editor{min-height:0}
 @media print{
   .ep-shell{position:static;display:block}
   .ep-top,.ep-tabs,.ep-bars,.ep-left,.ep-right,.ep-canvas-bar,.ep-view-head{display:none!important}
-  .ep-body{display:block}
+  .ep-body,.ep-center,.ep-views,.ep-view.active,.ep-view-body,.ep-stage{display:block!important;overflow:visible!important;height:auto!important}
+  .ep-stage{padding:0}
+  .ep-stage .canvas{height:390px!important;min-height:0!important;border-radius:0}
 }
+
+/* В редакторе мануал открывается кнопкой верхней панели: плавающая кнопка перекрывала свойства. */
+body:has(.ep-shell) .manual-fab{display:none}

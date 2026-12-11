@@ -293,6 +293,15 @@ const StudioDesigner = (() => {
     shell.append(top, bars, tabs, body);
 
     head?.remove();
+    // Старая панель режимов заменена верхней панелью ElectroPanel.
+    // Кнопки остаются в DOM с обработчиками, но не дублируются на экране.
+    for (const key of ['layout', 'wiring', 'diagram', 'scheme', 'mount']) {
+      for (const stale of root.querySelectorAll('.canvas-tools [data-act="' + key + '"], .board-bar [data-act="' + key + '"]')) {
+        stale.style.display = 'none';
+        stale.setAttribute('tabindex', '-1');
+        stale.setAttribute('aria-hidden', 'true');
+      }
+    }
     const specMode = root.querySelector('.canvas-tools [data-act="spec"]');
     if (specMode) specMode.style.display = 'none';
 
@@ -300,7 +309,9 @@ const StudioDesigner = (() => {
     const show = key => {
       state.tab = key;
       for (const b of tabs.querySelectorAll('.ep-tab')) b.setAttribute('aria-selected', String(b.dataset.tab === key));
-      for (const [name, item] of Object.entries(nodes)) item.view.classList.toggle('active', name === key || (key === 'schemes' && name === 'canvas'));
+      // Вкладки «Визуальный редактор» и «Схемы и провода» показывают один холст.
+      for (const [name, item] of Object.entries(nodes)) item.view.classList.toggle('active',
+        name === key || ((key === 'schemes' || key === 'visual') && name === 'canvas'));
       if (key === 'schemes') {
         nodes.canvas.view.classList.add('active');
         nodes.canvas.head.querySelector('[data-ep-mode]')?.focus({preventScroll:true});
