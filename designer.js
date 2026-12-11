@@ -106,6 +106,8 @@ const StudioDesigner = (() => {
       const b = h('button', cls, label);
       b.type = 'button'; b.dataset.act = dataAct;
       if (title) b.title = title;
+      // Кнопки-значки получают доступное имя: экранный диктор не читает «↶».
+      if (title && String(cls || '').includes('icon')) b.setAttribute('aria-label', title.split(' (')[0]);
       return b;
     };
     actions.append(

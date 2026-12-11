@@ -91,6 +91,14 @@ function catalogPage() {
   search.oninput=()=>{offset=0;filter();};filter();
 }
 
+function betaBanner(settings){
+  const beta=settings&&settings.beta;
+  if(!beta||!beta.enabled)return null;
+  const banner=node('p','Тестирование: '+(beta.notice||'приложение находится на этапе тестирования. Инженерные результаты требуют проверки специалистом.'),'beta-banner');
+  banner.setAttribute('role','status');
+  return banner;
+}
+
 function accountForms() {
   page.innerHTML=`<section class="marketing auth"><p class="eyebrow">Личный кабинет</p><h1>Ваши проекты</h1>
   <div class="auth-shell"><div class="auth-panel"><div class="group" aria-label="Режим авторизации"><button type="button" data-auth-mode="login" aria-pressed="true">Вход</button><button type="button" data-auth-mode="register" aria-pressed="false">Регистрация</button></div><form id="login"><h2>Войти в рабочее пространство</h2><label>Почта<input name="email" type="email" autocomplete="username" required></label>
@@ -116,6 +124,11 @@ function accountForms() {
     const hint=page.querySelector('#register h2');
     if(hint)hint.textContent='Регистрация по приглашению';
   }
+  if(!staticDemo) api('/auth/me').then(data=>{
+    const banner=betaBanner(data&&data.settings);
+    const shell=page.querySelector('.auth-shell');
+    if(banner&&shell&&shell.isConnected)shell.before(banner);
+  }).catch(()=>{});
   for(const key of ['login','register']) {
     const form=page.querySelector('#'+key);
     form.onsubmit=async e=>{
@@ -133,7 +146,7 @@ function accountForms() {
 }
 
 async function account(token) {
-  const {user}=await api('/auth/me');
+  const {user,settings}=await api('/auth/me');
   if(token!==routeToken)return;
   if(!user)return accountForms();
   const {projects}=await api('/projects');
@@ -142,6 +155,8 @@ async function account(token) {
   <p id="email"></p><form id="create" class="group"><label>Название нового проекта<input name="title" maxlength="80" required></label><button class="primary">Создать проект</button></form>
   <p id="account-status" role="status"></p><label class="project-filter">Поиск проектов<input id="project-search" placeholder="Название щита"></label><div class="cards" id="projects"></div></section>`;
   page.querySelector('#email').textContent=user.email;
+  const banner=betaBanner(settings);
+  if(banner)page.querySelector('section').prepend(banner);
   const status=page.querySelector('#account-status');
   const request=async (button,run)=>{
     button.disabled=true;
