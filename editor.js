@@ -1310,6 +1310,43 @@ const RailEditor = (() => {
     for(const brand of [...new Set(Object.values(M.catalog.devices).map(p=>p.brand).filter(Boolean))].sort()){
       q('brand').add(new Option(brand,brand));
     }
+
+    // Позиции, которые владелец добавил в панели администрирования, показываются в
+    // редакторе без правки кода: ключ совпадает с ключом на сайте (plat-<id>).
+    const platformPartKey = item => 'plat-'+String(item.id).replace(/[^a-z0-9-]/gi,'').slice(0,40);
+    const platformPart = item => {
+      const prefix={breaker:'QF',rcd:'QD',rcbo:'QFD',distributionBlock:'XD',accessory:'XA'}[item.kind]||'Q';
+      return {name:item.name,brand:item.brand||'Каталог',sku:item.sku,kind:item.kind,
+        width:Math.max(1,Number(item.width)||1),prefix,
+        color:item.kind==='accessory'?'gray':item.kind==='breaker'?'blue':'teal',
+        rating:item.rating||'',widthMm:null,source:item.source||'',category:'Каталог платформы',
+        status:item.status,calcAllowed:!!item.calcAllowed,pins:['P1','P2'],pinStatus:'schematic',
+        imported:item.status!=='documented',passportConfirmed:item.status==='documented',platformId:item.id};
+    };
+    async function loadPlatformCatalog(){
+      if(window.REIKA_STATIC===true||!/^https?:$/.test(location.protocol))return;
+      try{
+        const response=await fetch('/api/catalog',{credentials:'same-origin'});
+        if(!response.ok)return;
+        const data=await response.json();
+        const items=Array.isArray(data.items)?data.items:[];
+        let added=0;
+        for(const item of items){
+          const key=platformPartKey(item);
+          if(M.catalog.devices[key])continue;
+          M.catalog.devices[key]=platformPart(item);
+          added+=1;
+        }
+        if(!added)return;
+        const known=new Set([...q('brand').options].map(option=>option.value));
+        for(const brand of [...new Set(items.map(item=>item.brand).filter(Boolean))].sort()){
+          if(!known.has(brand)) q('brand').add(new Option(brand,brand));
+        }
+        catalogReady=false;partPage=0;listParts();
+        status('Из каталога платформы добавлено позиций: '+added+'.');
+      }catch{}
+    }
+    loadPlatformCatalog();
     q('brand').onchange=q('filter').oninput=()=>{partPage=0;listParts();};
     const filterBox=root.querySelector('.ep-lib-search');
     if(filterBox)filterBox.addEventListener('click',()=>q('filter').focus());
