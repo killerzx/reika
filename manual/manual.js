@@ -28,15 +28,24 @@
     return node;
   }
 
+  const printedShots = new Set();
   function figure(article) {
     const shot = data.shots[article.shot];
     if (!shot) return null;
+    // Один и тот же снимок печатаем один раз: раньше одинаковые рисунки
+    // повторялись на десятках страниц.
+    if (printMode && printedShots.has(article.shot)) return null;
+    if (printMode) printedShots.add(article.shot);
     const wrap = el('figure', 'm-figure');
+    // Рамки-подсветки считаются в процентах от рисунка, а не от карточки
+    // с подписью: иначе они сползают на текст подписи.
+    const frame = el('div', 'm-shot');
     const image = document.createElement('img');
     image.src = shot.src;
     image.alt = shot.alt;
     image.loading = 'lazy';
-    wrap.append(image);
+    frame.append(image);
+    wrap.append(frame);
     (shot.hotspots || []).forEach((spot, index) => {
       const box = el('span', 'm-hot');
       box.style.left = spot.x + '%';
@@ -54,7 +63,7 @@
       label.style.overflow = 'hidden';
       label.style.textOverflow = 'ellipsis';
       box.append(label);
-      wrap.append(box);
+      frame.append(box);
     });
     const caption = el('figcaption', 'm-caption', 'Рисунок: ' + shot.alt + '. Номера на рисунке: ' +
       (shot.hotspots || []).map((spot, index) => (index + 1) + ' — ' + spot.label).join('; ') + '.');

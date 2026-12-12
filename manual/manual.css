@@ -30,6 +30,7 @@ a{color:var(--accent)}
 .m-callout{border-left:4px solid var(--accent);background:#f1f8f6;padding:10px 12px;border-radius:0 8px 8px 0}
 .m-errors{border-left-color:var(--warn);background:#fff8ec}
 .m-figure{margin:16px 0;position:relative;border:1px solid var(--line);border-radius:10px;overflow:hidden;background:#fff}
+.m-shot{position:relative;display:block}
 .m-figure img{display:block;width:100%;height:auto;border-bottom:1px solid var(--line)}
 .m-hot{position:absolute;border:2px solid #ffd166;border-radius:5px;box-shadow:0 0 0 1px rgba(0,0,0,.35)}
 .m-hot span{position:absolute;left:0;top:-20px;background:#ffd166;color:#3a2a00;font:700 11px/1 system-ui,sans-serif;padding:3px 6px;border-radius:4px;white-space:nowrap}
@@ -54,23 +55,31 @@ a{color:var(--accent)}
   .m-searchbar{padding-top:10px}
 }
 @media print{
-  @page{size:A4;margin:14mm 13mm 16mm}
+  @page{size:A4;margin:14mm 13mm 18mm}
   body{background:#fff;font-size:11pt}
   .m-header,.m-searchbar,.m-side,.m-footer,.m-pager,#print-button,.m-demo,.manual-fab{display:none!important}
   .m-layout{display:block;max-width:none;padding:0}
   .m-main{display:block}
-  .m-article{border:0;border-radius:0;padding:0 0 8mm;margin:0;max-width:none;break-after:page;page-break-after:always}
-  .m-article:last-child{break-after:auto;page-break-after:auto}
-  .m-article h1{font-size:18pt}
-  .m-block h2{font-size:12pt}
-  .m-figure{break-inside:avoid;page-break-inside:avoid;max-width:170mm}
-  /* Заголовок не остаётся один в конце страницы без своего блока и рисунка. */
-  .m-block h2{break-after:avoid;page-break-after:avoid}
-  .m-block{break-inside:auto}
+  /* Статьи идут потоком: пустых страниц с одним рисунком больше нет. */
+  .m-article{border:0;border-radius:0;padding:0 0 6mm;margin:0 0 5mm;max-width:none;break-inside:auto;page-break-inside:auto}
+  .m-article h1{font-size:17pt;line-height:1.2;break-before:auto;break-after:avoid;page-break-after:avoid;margin-bottom:2mm}
+  .m-kicker{break-after:avoid;page-break-after:avoid}
+  .m-block{margin:3mm 0;break-inside:avoid;page-break-inside:avoid}
+  .m-block h2{font-size:11.5pt;break-after:avoid;page-break-after:avoid}
+  .m-block p,.m-block li{orphans:2;widows:2}
+  .m-callout{border-radius:0}
+  /* overflow:hidden давал сдвиг рисунка под подпись при печати в Chrome. */
+  .m-figure{position:relative;overflow:visible;border:1px solid var(--line);border-radius:0;break-inside:avoid;page-break-inside:avoid;max-width:100%;margin:4mm 0}
+  .m-shot{position:relative;display:block}
+.m-figure img{display:block;width:100%;height:auto;border-bottom:1px solid var(--line)}
+  .m-caption{font-size:9.5pt;padding:2.5mm 3mm;line-height:1.4}
+  .m-hot{border-width:1.5px}
+  .m-hot span{font-size:9pt;top:-16px}
   .m-print-cover{display:block;break-after:page;page-break-after:always;text-align:center;padding-top:60mm}
   .m-print-cover h1{font-size:30pt;margin:0 0 8mm}
   .m-print-cover p{font-size:12pt;color:#444}
-  .m-print-toc{display:block;break-after:page;page-break-after:always}
+  .m-print-toc{display:block;break-after:page;page-break-after:always;font-size:10.5pt}
   .m-print-toc h1{font-size:20pt}
-  .m-print-toc ol{font-size:11pt;line-height:1.7}
+  .m-print-toc ol{font-size:10pt;line-height:1.55;padding-left:8mm;margin-top:4mm}
+  .m-print-toc li{margin:0 0 1mm}
 }
