@@ -998,8 +998,22 @@ const StudioDesigner = (() => {
     ['глубина, мм', part => part.depthMm || (part.dims && part.dims.depth)],
     ['контакты', part => (part.pins || []).length],
     ['сечение клемм', part => part.terminalSection],
+    ['жёсткий проводник', part => part.terminalSections?.rigid],
+    ['гибкий проводник', part => part.terminalSections?.flexible],
+    ['проводник с наконечником', part => part.terminalSections?.ferrule],
+    ['материал проводника', part => part.terminalMaterial],
+    ['проводников в клемме', part => part.conductorsPerTerminal],
+    ['момент затяжки', part => part.torque],
+    ['длина зачистки', part => part.stripLength],
+    ['тип клеммы', part => part.terminalType],
+    ['соединительная шина', part => part.busbar],
+    ['рабочая температура', part => part.temperatures?.operation],
+    ['отключающая способность', part => part.icn],
     ['источник паспорта', part => part.source],
   ];
+  // Значение подтверждённого паспортного поля из карточки аппарата.
+  const sectionText = list => Array.isArray(list) && list.length === 2
+    ? num(list[0]) + '–' + num(list[1]) + ' мм²' : 'Нет данных';
   function completeness(part) {
     const have = [];
     const missing = [];
@@ -1032,7 +1046,7 @@ const StudioDesigner = (() => {
       if (href && value) {
         const a = h('a','',value); a.href = href; a.target = '_blank'; a.rel = 'noopener noreferrer';
         dd.append(a);
-      } else dd.textContent = value || '—';
+      } else dd.textContent = value || 'Нет данных';
       dl.append(dt, dd);
     };
     row('Производитель', part.brand);
@@ -1050,6 +1064,22 @@ const StudioDesigner = (() => {
     }).join('; ') : 'нет');
     row('Сечение проводников', links.length ? [...new Set(links.map(link => link.section ? link.section + ' мм²' : 'не задано'))].join(', ') : '—');
     if (terminals.length) row('Паспорт клемм', terminals.map(item => item.pin + (item.section ? ': ' + item.section + ' мм²' : '')).join(', '));
+    // Монтажные данные клеммы: только из паспорта артикула.
+    row('Жёсткий проводник', sectionText(part.terminalSections?.rigid));
+    row('Гибкий проводник', sectionText(part.terminalSections?.flexible));
+    row('С наконечником', sectionText(part.terminalSections?.ferrule));
+    row('Момент затяжки', part.torque ? num(part.torque) + ' Н·м' : '');
+    row('Длина зачистки', part.stripLength ? num(part.stripLength) + ' мм' : '');
+    row('Тип клеммы', part.terminalType);
+    row('Соединительная шина', part.busbar === true ? 'допустима' : part.busbar === false ? 'не предусмотрена' : '');
+    row('Рабочая температура', part.temperatures?.operation);
+    // Проверка коммутации: несовместимость с клеммой и невозможность проверки.
+    const checks = (M && M.connectionChecks ? M.connectionChecks({...project,
+      devices:(project.devices || []).filter(item => item.id === selected.id)}) : [])
+      .filter(item => item.tag === selected.tag);
+    const checkText = [...new Set(checks.map(item =>
+      (item.status === 'mismatch' ? 'Несовместимо: ' : 'Нет данных: ') + item.text))];
+    row('Проверка клемм', checkText.length ? checkText.join(' ') : 'нет замечаний');
     row('Источник данных', status);
     const done = completeness(part);
     row('Полнота технических данных', done.have + ' из ' + done.all + ' · ' + done.percent + ' %');

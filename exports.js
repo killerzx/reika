@@ -154,8 +154,17 @@ const StudioExports = (() => {
       const passport=(unit.terminals||[]).find(entry=>entry.pin===pin)?.label;
       return unit.tag+' · '+pin+(passport?' («'+passport+'»)':'');
     };
+    const readiness = M.mountReadiness ? M.mountReadiness(p) : {ready:false, missing:[]};
     const projectRows = [['Параметр','Значение'],
       ['Проект',p.title],['Статус',M.documentStatus ? M.documentStatus(p) : status],
+      ['Готовность к монтажу',readiness.ready?'Все паспортные поля для монтажа подтверждены'
+        :'Не готова: '+readiness.missing.length+' аппарат(ов) без паспортных полей'],
+      ['Нет данных для монтажа',readiness.ready?'нет':readiness.missing.map(item=>item.tag+
+        (item.sku?' ('+item.sku+')':'')+': '+item.missing.join(', ')).join('; ')],
+      ['Проверка клемм',(M.connectionChecks ? M.connectionChecks(p) : []).length
+        ? M.connectionChecks(p).map(item=>item.tag+(item.sku?' ('+item.sku+')':'')+
+          (item.status==='mismatch'?': несовместимо — ':': проверка невозможна — ')+item.text).join('; ')
+        : 'Замечаний нет'],
       ['Замечания по защитному проводнику',(M.protectiveFaults ? M.protectiveFaults(p) : []).map(f=>f.boardTitle+' · '+f.tag+' · '+f.pin+' ('+f.core+')').join('; ')||'нет'],
       ['Корпус',enclosure ? [enclosure.brand,enclosure.name,enclosure.sku].filter(Boolean).join(' · ') : 'Пользовательские рейки'],
       ['Источник данных корпуса',enclosure?.source||''],['Рейки, число мест',p.rows.join(' / ')],
@@ -216,6 +225,31 @@ const StudioExports = (() => {
       ['Всего', summary.installed, summary.count]];
     const terminals = [['Аппарат','Модель','Порт','Клемма по паспорту','Назначение','Сечение, мм²','Момент, Н·м','Статус'],
       ...M.terminalRows(p).map(row=>[...row,row.slice(3).some(Boolean)?'Заполнено проектировщиком':'Не заполнено'])];
+    // Монтажные данные клемм по паспорту артикула. Пустое поле — «Нет данных».
+    const range = list => Array.isArray(list) && list.length === 2
+      ? String(list[0]).replace('.', ',') + '–' + String(list[1]).replace('.', ',') : 'Нет данных';
+    const mountingData = [['Аппарат','Артикул','Момент, Н·м','Длина зачистки, мм',
+      'Жёсткий, мм²','Гибкий, мм²','С наконечником, мм²','Тип клеммы','Шина',
+      'Неподтверждённые характеристики','Источник документа','Дата проверки'],
+      ...M.allBoards(p).flatMap(board=>board.devices.map(device=>{
+        const spec = M.catalog.devices[device.part] || {};
+        const data = M.catalog.engineeringOf(device.part) || {};
+        const gaps = [];
+        if (!(data.dims?.height > 0)) gaps.push('высота');
+        if (!(data.dims?.depth > 0)) gaps.push('глубина');
+        if (!(data.torque > 0)) gaps.push('момент затяжки');
+        if (!(data.terminalSection > 0)) gaps.push('сечение клемм');
+        if (!(data.stripLength > 0)) gaps.push('длина зачистки');
+        if (!(data.losses > 0)) gaps.push('тепловые потери');
+        return [board.designation + ' · ' + device.tag, spec.sku || '—',
+          data.torque ? data.torque : 'Нет данных',
+          data.stripLength ? data.stripLength : 'Нет данных',
+          range(data.terminalSections?.rigid), range(data.terminalSections?.flexible),
+          range(data.terminalSections?.ferrule), data.terminalType || 'Нет данных',
+          data.busbar === true ? 'допустима' : data.busbar === false ? 'нет' : 'Нет данных',
+          gaps.length ? gaps.join(', ') : 'нет',
+          data.provenance?.source || '—', data.provenance?.date || 'Нет данных'];
+      }))];
     return [
       {name:'Проект', widths:[29,74], rows:projectRows},
       {name:'Спецификация', widths:[23,32,22,22,13,12,24,32,28,58], rows:bom},
@@ -229,6 +263,7 @@ const StudioExports = (() => {
       {name:'Комплект схем', widths:[40,80], rows:schemeList(p)},
       {name:'Межщитовые линии', widths:[14,30,30,8,22,10,10,10,10,16], rows:boardLinkTable(p)},
       {name:'Монтажные изделия', widths:[12,30,26,40,22,20,10,24,34,50], rows:mountingTable(p)},
+      {name:'Монтажные данные', widths:[22,16,14,18,18,16,18,34,12,40,46,14], rows:mountingData},
     ];
   }
 

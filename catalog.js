@@ -413,33 +413,125 @@ const StudioCatalog = (() => {
     ...schneiderMeters,
   });
 
-  // Паспортные данные ABB S200 из официального технического описания
-  // (2CDC002157D0202 и каталог S200): габарит 88×69×17,5 мм на полюс,
-  // момент 2,8 Н·м, клеммы 35 мм², Icu 10 кА, потери по таблице.
-  const abbS200Doc = 'https://library.e.abb.com/public/5906ba49c10644479a1901b80e143498/2CDC002157D0202_view.pdf';
-  const abbLosses = {C6:2.16, C8:1.65, C10:2.20, C13:2.62, C16:3.28, C20:3.14};
+  // Паспортные данные применяются только к точному артикулу.
+  // Документ должен относиться к этому артикулу. Наследование по серии запрещено:
+  // иначе параметры одного изделия получают карточки, где их никто не проверял.
+  // Поля одной серии (ABB S200, Schneider iC60N, iEM) поэтому здесь не заполняются.
+  //
+  // Состояние поля: значение — подтверждено документом артикула;
+  // null — нет данных; 'н/п' — параметр неприменим (например, наконечник у шины).
+  const NA = 'н/п';
+  const PASSPORT_FIELDS = Object.freeze([
+    ['dims.width','ширина, мм'], ['dims.height','высота, мм'], ['dims.depth','глубина, мм'],
+    ['conductor.material','материал проводника'],
+    ['conductor.rigid','сечение жёсткого проводника'],
+    ['conductor.flexible','сечение гибкого проводника'],
+    ['conductor.ferrule','сечение проводника с наконечником'],
+    ['conductor.perTerminal','проводников в клемме'],
+    ['torque','момент затяжки'], ['stripLength','длина зачистки'],
+    ['terminalType','тип клеммы'], ['busbar','соединительная шина'],
+    ['temperatures','рабочая температура'],
+    ['losses','тепловые потери'],
+    ['breaking.icn','Icn'], ['breaking.icu','Icu'], ['breaking.ics','Ics'],
+  ]);
+  const skuPassports = {
+    // A9F74116: карточка изделия Acti9 iC60N 1P C16 и паспорт характеристик.
+    // Жёсткий провод 1–25 мм², гибкий — 1–16 мм², с наконечником — 1–16 мм².
+    // Один общий предел для всех типов проводника неверен.
+    A9F74116: {
+      brand:'Schneider Electric',
+      doc:'https://www.se.com/hk/en/product/A9F74116/miniature-circuit-breaker-mcb-acti9-ic60n-1p-16a-c-curve-6000a-iec-en-608981-10ka-iec-en-609472',
+      date:'2026-12-13', dims:{width:18, height:85, depth:78.5},
+      torque:2, stripLength:14,
+      conductor:{material:'copper', rigid:[1,25], flexible:[1,16], ferrule:[1,16], perTerminal:1},
+      terminalType:'винтовая, один проводник сверху или снизу', busbar:true,
+      temperatures:{operation:'-35…70 °C', storage:'-40…85 °C'}, losses:null,
+      breaking:{icn:{value:6, unit:'кА', voltage:'230 В AC', standard:'IEC/EN 60898-1'},
+        icu:{value:10, unit:'кА', voltage:'220…240 В AC', standard:'IEC/EN 60947-2'}, ics:null},
+      standard:'IEC/EN 60898-1, IEC/EN 60947-2',
+    },
+    // A9F74363: паспорт артикула, стр. 2. Момент 3,5 Н·м.
+    // Жёсткий провод 1–35 мм², гибкий — 1–25 мм². Один предел для обоих типов неверен.
+    // Габаритов высоты и глубины в документе нет.
+    A9F74363: {
+      brand:'Schneider Electric',
+      doc:'https://solarshop.baywa-re.lv/se/documents/schneider-electric-miniature-circuit-breaker-mcb-a9f74363-3606480079719-0/199/185.pdf',
+      date:'2026-12-13', torque:3.5,
+      conductor:{material:'copper', rigid:[1,35], flexible:[1,25], ferrule:null, perTerminal:null},
+      standard:'IEC/EN 60898-1',
+    },
+    // A9MEM3150: паспорт счётчика.
+    A9MEM3150: {
+      brand:'Schneider Electric',
+      doc:'https://iportal2.schneider-electric.com/Contents/docs/SQD-A9MEM3150_DATASHEET.PDF',
+      date:'2026-12-13', dims:{height:95, depth:69}, torque:null,
+      conductor:null, standard:'IEC 62053-21',
+    },
+    // A9MEM3355: 126 × 103,2 × 69,3 мм по паспорту, стр. 2. Габариты A9MEM3150 не подходят.
+    A9MEM3355: {
+      brand:'Schneider Electric',
+      doc:'https://iportal.se.com/Contents/docs/SQD-A9MEM3355_DATASHEET.PDF',
+      date:'2026-12-13', widthMm:126, dims:{height:103.2, depth:69.3}, standard:'IEC 62053-21',
+    },
+  };
   for (const [key, spec] of Object.entries(devices)) {
-    if (spec.brand !== 'ABB' || !String(spec.name).startsWith('S20')) continue;
-    const current = /(?:B|C|D)(\d+)/.exec(spec.rating || '');
-    devices[key] = {...spec, icn:6, icu:10, dims:{height:88, depth:69}, torque:2.8,
-      terminalSection:35, ...(current && abbLosses['C' + current[1]] ? {losses:abbLosses['C' + current[1]]} : {}),
-      passportSource:abbS200Doc, passportDate:'2026-12-10'};
+    const passport = spec.sku ? skuPassports[String(spec.sku).toUpperCase()] : null;
+    if (!passport) continue;
+    // Паспорт не применяется, если он записан для другого производителя или артикула.
+    if (passport.brand && spec.brand && passport.brand !== spec.brand) continue;
+    const {doc, date, standard, brand, sku, ...fields} = passport;
+    const clean = Object.fromEntries(Object.entries(fields).filter(([, value]) =>
+      value !== null && value !== undefined));
+    const conductor = passport.conductor ? passport.conductor : null;
+    devices[key] = {...spec, ...clean,
+      ...(conductor ? {terminalSections:{rigid:conductor.rigid, flexible:conductor.flexible,
+        ferrule:conductor.ferrule}, terminalMaterial:conductor.material,
+        conductorsPerTerminal:conductor.perTerminal} : {}),
+      passportSource:doc, passportDate:date,
+      ...(standard ? {standard} : {})};
   }
 
-  // Паспортные данные Acti9 iC60N из карточки A9F74116: 85 × 78,5 мм,
-  // клеммы до 25 мм², момент 2 Н·м, ширина 18 мм на полюс.
-  const ic60Doc = 'https://www.se.com/hk/en/product/A9F74116/miniature-circuit-breaker-mcb-acti9-ic60n-1p-16a-c-curve-6000a-iec-en-608981-10ka-iec-en-609472';
-  for (const [key, spec] of Object.entries(devices)) {
-    if (spec.brand !== 'Schneider Electric' || !String(spec.name).startsWith('Acti9 iC60N')) continue;
-    devices[key] = {...spec, dims:{height:85, depth:78.5}, torque:2, terminalSection:25,
-      passportSource:ic60Doc, passportDate:'2026-12-13'};
-  }
+  // Документы серии: только ссылка для чтения. Значения из них не переносятся
+  // в карточки артикулов: у каждой модификации свои клеммы и момент затяжки.
+  const groupDocs = Object.freeze({
+    'ABB S200': {doc:'https://library.e.abb.com/public/b86147b1f6d44f0d892a8b3811d3456b/Busbar-------S200------------.pdf',
+      date:'2026-12-13', note:'Таблица серии S200 / S200M: клеммы, момент, габариты полюса.'},
+    'Acti9 iC60N': {doc:'https://download.se.com/doc/CATIL2023/Schneider%20Electric%20Catalog%202023.pdf',
+      date:'2026-12-13', note:'Каталог Acti9. Общие таблицы серии в паспорт артикула не переносятся.'},
+    'Acti9 iEM': {doc:'https://iportal.se.com/Contents/docs/SQD-METSECT5MD080_CATALOGUE.PDF',
+      date:'2026-12-13', note:'Каталог счётчиков iEM. Габариты у моделей разные.'},
+  });
 
-  // Счётчики Acti9 iEM: габарит 90 × 95 × 69 мм по паспорту A9MEM3150.
-  const meterDoc = 'https://iportal2.schneider-electric.com/Contents/docs/SQD-A9MEM3150_DATASHEET.PDF';
+  // Групповой паспорт: применяется только к явно перечисленным артикулам, когда
+  // документ производителя даёт одно значение для всей перечисленной группы.
+  // Для ABB это таблица «S200 / S200M»: клемма twin 35/25 мм², момент 2,8 Н·м,
+  // габарит полюса 88 × 69 × 17,5 мм. Артикулы других модификаций не попадают.
+  const s200 = {
+    id:'ABB S200', brand:'ABB', normative:true,
+    doc:'https://library.e.abb.com/public/b86147b1f6d44f0d892a8b3811d3456b/Busbar-------S200------------.pdf',
+    date:'2026-12-13',
+    // 2CDS25xxxx — S200 6 кА, B и C, 1–4 полюса. S200M (2CDS21xx) и S200P сюда не входят.
+    applies:sku => /^2CDS25\d001R0\d{2}[45]$/.test(sku),
+    note:'Таблица серии S200 / S200M. Нижний предел 0,75 мм² — из общего описания клеммы.',
+    fields:{
+      dims:{height:88, depth:69}, torque:2.8,
+      conductor:{material:'copper', rigid:[0.75,35], flexible:[0.75,25], ferrule:null, perTerminal:null},
+      terminalType:'цилиндрическая двойная (twin), винт', busbar:true,
+      breaking:{icn:{value:6, unit:'кА', voltage:'230/400 В AC', standard:'IEC/EN 60898-1'}, icu:null, ics:null},
+      standard:'IEC/EN 60898-1, IEC/EN 60947-2',
+    },
+  };
+  const groupPassports = Object.freeze([s200]);
   for (const [key, spec] of Object.entries(devices)) {
-    if (spec.brand !== 'Schneider Electric' || !String(spec.name).startsWith('Acti9 iEM')) continue;
-    devices[key] = {...spec, dims:{height:95, depth:69}, passportSource:meterDoc, passportDate:'2026-12-13'};
+    if (!spec.sku || spec.passportSource) continue;
+    const group = groupPassports.find(item => item.brand === spec.brand && item.applies(String(spec.sku)));
+    if (!group) continue;
+    const {conductor} = group.fields;
+    devices[key] = {...spec, ...group.fields,
+      terminalSections:{rigid:conductor.rigid, flexible:conductor.flexible, ferrule:conductor.ferrule},
+      terminalMaterial:conductor.material, conductorsPerTerminal:conductor.perTerminal,
+      passportSource:group.doc, passportDate:group.date, passportGroup:group.id,
+      passportNote:group.note};
   }
 
   // Инженерные поля: только то, что есть в документе производителя.
@@ -450,26 +542,82 @@ const StudioCatalog = (() => {
     const match = /(\d+(?:[.,]\d+)?)\s*(?:кА|kA)/i.exec(String(text || ''));
     return match ? Number(match[1].replace(',', '.')) : null;
   };
+  const pick = (object, path) => path.split('.').reduce(
+    (value, key) => (value === null || value === undefined ? null : value[key]), object);
+
   function engineeringOf(part) {
     const spec = devices[part];
     if (!spec) return null;
     const stated = kA(spec.name) || kA(spec.rating) || null;
+    const broken = spec.breaking || null;
+    const icn = broken?.icn?.value ?? (Number.isFinite(stated) ? stated : null);
     const dims = {width:Number(spec.widthMm) || null, height:spec.dims?.height ?? null,
       depth:spec.dims?.depth ?? null};
     const contacts = Array.isArray(spec.contacts) && spec.contacts.length ? spec.contacts : null;
     return {
-      icn:Number.isFinite(stated) ? stated : null,
-      icu:spec.icu ?? null, ics:spec.ics ?? null, i2t:spec.i2t ?? null,
+      icn, icu:broken?.icu?.value ?? spec.icu ?? null, ics:broken?.ics?.value ?? spec.ics ?? null,
+      i2t:spec.i2t ?? null,
       losses:spec.losses ?? null, dims,
-      terminalSection:spec.terminalSection ?? null, torque:spec.torque ?? null,
-      contacts, image:spec.image || null, source:spec.source || '',
+      // Ширина в модулях — посадочное место, не паспортный габарит.
+      passportWidth:spec.passportSource ? (spec.dims?.width ?? (Number(spec.widthMm) || null)) : null,
+      terminalSection:spec.terminalSection ?? spec.terminalSections?.rigid?.[1] ?? null,
+      terminalSections:spec.terminalSections ?? null,
+      terminalMaterial:spec.terminalMaterial ?? null,
+      conductorsPerTerminal:spec.conductorsPerTerminal ?? null,
+      stripLength:spec.stripLength ?? null, terminalType:spec.terminalType ?? null,
+      busbar:spec.busbar ?? null, temperatures:spec.temperatures ?? null,
+      torque:spec.torque ?? null, standard:spec.standard ?? null,
+      breaking:broken, contacts, image:spec.image || null, source:spec.source || '',
       status:spec.status || 'template',
-      mountingGap:spec.mountingGap ?? null, temperatures:spec.temperatures ?? null,
+      brand:spec.brand || '', sku:spec.sku || '',
+      mountingGap:spec.mountingGap ?? null,
       characteristics:spec.characteristics ?? null,
       provenance:spec.passportSource
         ? {source:spec.passportSource, date:spec.passportDate || null, doc:spec.source || ''}
         : {source:spec.source || '', date:spec.checked || null, doc:spec.source || ''},
     };
+  }
+
+  // Состояние одного паспортного поля: confirmed, na или missing.
+  function passportShape(data) {
+    return {dims:{...data.dims, width:data.passportWidth ?? null},
+      torque:data.torque, stripLength:data.stripLength,
+      terminalType:data.terminalType, busbar:data.busbar, temperatures:data.temperatures,
+      losses:data.losses, breaking:data.breaking,
+      conductor:{material:data.terminalMaterial, rigid:data.terminalSections?.rigid || null,
+        flexible:data.terminalSections?.flexible || null,
+        ferrule:data.terminalSections?.ferrule || null, perTerminal:data.conductorsPerTerminal}};
+  }
+
+  function fieldState(part, path) {
+    const data = engineeringOf(part);
+    if (!data) return 'missing';
+    const value = pick(passportShape(data), path);
+    if (value === NA) return 'na';
+    if (value === null || value === undefined || value === '') return 'missing';
+    if (Array.isArray(value)) return value.every(item => item !== null && item !== undefined) ? 'confirmed' : 'missing';
+    return 'confirmed';
+  }
+
+  // Паспорт позиции списком: значение, состояние и источник для панели и экспорта.
+  function passportOf(part) {
+    const data = engineeringOf(part);
+    if (!data) return null;
+    const spec = devices[part] || {};
+    const flat = passportShape(data);
+    const fields = PASSPORT_FIELDS.map(([path, label]) => {
+      const value = pick(flat, path);
+      const state = fieldState(part, path);
+      return {path, label, value:state === 'confirmed' ? value : null, state};
+    });
+    const unconfirmed = fields.filter(field => field.state === 'missing').map(field => field.label);
+    const applicable = fields.filter(field => field.state !== 'na');
+    return {fields, unconfirmed,
+      confirmed:applicable.filter(field => field.state === 'confirmed').length,
+      total:applicable.length,
+      percent:applicable.length ? Math.round(applicable.filter(field => field.state === 'confirmed').length / applicable.length * 100) : 0,
+      source:spec.passportSource || spec.source || '', date:spec.passportDate || spec.checked || null,
+      brand:spec.brand || '', sku:spec.sku || '', doc:spec.passportSource || ''};
   }
 
   // Фильтры каталога: показывают только позиции с подтверждёнными полями.
@@ -603,7 +751,8 @@ const StudioCatalog = (() => {
   }
 
   return Object.freeze({devices,enclosures,kinds,customKinds,consumers,registerUser,
-    engineeringOf,filterDevices,fieldStats,passportStats});
+    engineeringOf,filterDevices,fieldStats,passportStats,
+    passportOf,fieldState,skuPassports,groupDocs,PASSPORT_FIELDS,NA});
 })();
 
 if (typeof module !== 'undefined') module.exports = StudioCatalog;

@@ -31,6 +31,31 @@ const StudioMountView = (() => {
   const escape = value => String(value ?? '').replace(/[&<>"']/g, ch => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]));
   const idOf = prefix => prefix + Date.now().toString(36) + Math.random().toString(36).slice(2, 5);
 
+  // Сечения клеммы: диапазон из паспорта артикула или «Нет данных».
+  const sectionsOf = list => Array.isArray(list) && list.length === 2
+    ? String(list[0]).replace('.', ',') + '–' + String(list[1]).replace('.', ',') + ' мм²'
+    : 'Нет данных';
+
+  // Неподтверждённые характеристики аппарата: видны в свойствах и в документах.
+  function unconfirmedOf(data) {
+    if (!data) return [];
+    const gaps = [];
+    if (!(data.dims.height > 0)) gaps.push('высота');
+    if (!(data.dims.depth > 0)) gaps.push('глубина');
+    if (!(data.torque > 0)) gaps.push('момент затяжки');
+    if (!(data.terminalSection > 0)) gaps.push('сечение клемм');
+    if (!(data.stripLength > 0)) gaps.push('длина зачистки');
+    if (data.terminalSections && !data.terminalSections.ferrule) gaps.push('сечение с наконечником');
+    if (!(data.losses > 0)) gaps.push('тепловые потери');
+    return gaps;
+  }
+  function unconfirmedBlock(data) {
+    const gaps = unconfirmedOf(data);
+    return '<h3>Неподтверждённые характеристики</h3><p class="fine">' +
+      (gaps.length ? escape(gaps.join(', ')) + '. Значения не подставлены и в расчёте не участвуют.'
+        : 'Все монтажные поля подтверждены документом артикула.') + '</p>';
+  }
+
   function open(input, options = {}) {
     let project = M.validate(input);
     let boardId = options.boardId || project.id;
@@ -226,9 +251,9 @@ const StudioMountView = (() => {
         const title = html('strong', '', spec.name);
         const meta = html('p', 'fine', [spec.brand, spec.sku].filter(Boolean).join(' · ') + ' · ' + spec.width + ' мод.');
         const tech = html('p', 'fine', [
-          data.icn ? 'Icn ' + data.icn + ' кА' : 'Icn: нет данных',
-          data.dims.height ? data.dims.width + '×' + data.dims.height + '×' + data.dims.depth + ' мм' : 'габариты: нет данных',
-          data.torque ? 'момент ' + data.torque + ' Н·м' : 'момент: нет данных',
+          data.icn ? 'Icn ' + data.icn + ' кА' : 'Icn: Нет данных',
+          data.dims.height ? data.dims.width + '×' + data.dims.height + '×' + data.dims.depth + ' мм' : 'габариты: Нет данных',
+          data.torque ? 'момент ' + data.torque + ' Н·м' : 'момент: Нет данных',
         ].join(' · '));
         const add = html('button', 'small', 'Добавить на план');
         add.type = 'button';
@@ -629,14 +654,24 @@ const StudioMountView = (() => {
             <button type="button" data-mv-act="del">Удалить</button></div>
           <h3>Инженерные данные</h3>
           <dl class="spec-list">
-            <dt>Icn</dt><dd>${data.icn ? data.icn + ' кА' : 'нет данных'}</dd>
-            <dt>Icu / Ics</dt><dd>${data.icu || '—'} / ${data.ics || '—'}</dd>
-            <dt>I²t</dt><dd>${data.i2t ?? 'нет данных'}</dd>
-            <dt>Габариты</dt><dd>${data.dims.width}×${data.dims.height ?? '—'}×${data.dims.depth ?? '—'} мм</dd>
-            <dt>Потери</dt><dd>${data.losses ? data.losses + ' Вт' : 'нет данных'}</dd>
-            <dt>Клеммы</dt><dd>${data.terminalSection ? data.terminalSection + ' мм²' : 'нет данных'}</dd>
-            <dt>Момент</dt><dd>${data.torque ? data.torque + ' Н·м' : 'нет данных'}</dd>
+            <dt>Icn</dt><dd>${data.icn ? data.icn + ' кА' : 'Нет данных'}</dd>
+            <dt>Icu / Ics</dt><dd>${data.icu ? data.icu + ' кА' : 'Нет данных'} / ${data.ics ? data.ics + ' кА' : 'Нет данных'}</dd>
+            <dt>I²t</dt><dd>${data.i2t ?? 'Нет данных'}</dd>
+            <dt>Габариты</dt><dd>${data.dims.height && data.dims.depth ? data.dims.width + '×' + data.dims.height + '×' + data.dims.depth + ' мм' : (data.dims.width ? data.dims.width + ' мм по модулям; высота и глубина — нет данных' : 'Нет данных')}</dd>
+            <dt>Потери</dt><dd>${data.losses ? data.losses + ' Вт' : 'Нет данных'}</dd>
+            <dt>Клеммы</dt><dd>${data.terminalSection ? data.terminalSection + ' мм²' : 'Нет данных'}</dd>
+            <dt>Жёсткий проводник</dt><dd>${sectionsOf(data.terminalSections?.rigid)}</dd>
+            <dt>Гибкий проводник</dt><dd>${sectionsOf(data.terminalSections?.flexible)}</dd>
+            <dt>С наконечником</dt><dd>${sectionsOf(data.terminalSections?.ferrule)}</dd>
+            <dt>Проводников в клемме</dt><dd>${data.conductorsPerTerminal ?? 'Нет данных'}</dd>
+            <dt>Момент</dt><dd>${data.torque ? data.torque + ' Н·м' : 'Нет данных'}</dd>
+            <dt>Длина зачистки</dt><dd>${data.stripLength ? data.stripLength + ' мм' : 'Нет данных'}</dd>
+            <dt>Тип клеммы</dt><dd>${escape(data.terminalType || 'Нет данных')}</dd>
+            <dt>Соединительная шина</dt><dd>${data.busbar === true ? 'допустима' : data.busbar === false ? 'не предусмотрена' : 'Нет данных'}</dd>
+            <dt>Рабочая температура</dt><dd>${escape(data.temperatures?.operation || 'Нет данных')}</dd>
+            <dt>Расчётные проверки</dt><dd>Совместимость клеммы проверяется отдельно от расчёта тока и потерь.</dd>
           </dl>
+          ${unconfirmedBlock(data)}
           <h3>Клеммы, мм</h3>
           <table class="mini"><thead><tr><th>Порт</th><th>X</th><th>Y</th></tr></thead><tbody>
           ${terminals.map(item => `<tr><td>${item.pin}</td><td>${item.x}</td><td>${item.y}</td></tr>`).join('')}

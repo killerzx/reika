@@ -3,6 +3,7 @@
 const Studio = (() => {
   const catalog = typeof module === 'undefined' ? StudioCatalog : require('./catalog.js');
 const H = typeof module === 'undefined' ? StudioHardware : require('./hardware.js');
+  const CN = typeof module === 'undefined' ? StudioConnections : require('./connections.js');
   const limits = {rows:12, slots:36, links:2000};
   const phases = Object.freeze(['L1','L2','L3','N','PE']);
   const supplyNames = Object.freeze({230:'Однофазная · 230 В',400:'Трёхфазная · 400 В'});
@@ -825,19 +826,56 @@ const H = typeof module === 'undefined' ? StudioHardware : require('./hardware.j
   }
 
   // Готовность к выпуску: при ошибке защитного проводника документы не выдаются за монтажные.
+  // Поля, без которых аппарат нельзя ставить на рейку и затягивать по паспорту.
+  // Пустое поле — «нет данных», а не проверенное значение.
+  const mountingFields = Object.freeze([
+    ['высота', data => data.dims.height > 0],
+    ['глубина', data => data.dims.depth > 0],
+    ['момент затяжки', data => data.torque > 0],
+    ['сечение клемм', data => data.terminalSection > 0],
+    ['длина зачистки', data => data.stripLength > 0],
+  ]);
+
+  // Проверка совместимости проводников с клеммами. Отдельная проверка:
+  // не заменяет расчёт тока, потерь и селективности.
+  function connectionChecks(p) {
+    return CN.checkProject(p, catalog);
+  }
+  function mountReadiness(p) {
+    const missing = [];
+    for (const board of allBoards(p)) {
+      for (const device of board.devices) {
+        const data = catalog.engineeringOf ? catalog.engineeringOf(device.part) : null;
+        const gaps = data ? mountingFields.filter(([, ok]) => !ok(data)).map(([label]) => label)
+          : mountingFields.map(([label]) => label);
+        if (!gaps.length) continue;
+        const spec = catalog.devices[device.part] || {};
+        missing.push({board:board.designation, tag:device.tag, sku:spec.sku || '', missing:gaps});
+      }
+    }
+    return {ready:missing.length === 0, missing};
+  }
+
   function readyForInstall(p) {
     const faults = protectiveFaults(p);
-    return {ready:faults.length === 0, faults};
+    const passport = mountReadiness(p);
+    return {ready:faults.length === 0 && passport.ready, faults, missing:passport.missing};
   }
+
+  const gapText = item => item.tag + (item.sku ? ' (' + item.sku + ')' : '') + ': ' + item.missing.join(', ');
 
   function documentStatus(p) {
     const faults = protectiveFaults(p);
     const base = 'Эскизная документация. Не для монтажа. Номиналы, клеммы и электрическая пригодность проекта требуют проверки.';
-    if (!faults.length) return base;
+    const passport = mountReadiness(p);
+    const gaps = passport.ready ? '' : ' Не готова к монтажу: у ' + passport.missing.length +
+      ' аппаратов нет паспортных полей для монтажа — ' + passport.missing.slice(0, 4).map(gapText).join('; ') +
+      (passport.missing.length > 4 ? '; и ещё ' + (passport.missing.length - 4) : '') + '.';
+    if (!faults.length) return base + gaps;
     return base + ' Ошибка: ' + (faults.some(item => item.core === 'PEN') ? 'PEN' : 'PE') +
       ' подключён к контактам аппарата — ' + faults.map(item =>
         item.boardTitle + ' · ' + item.tag + ' · ' + item.pin + ' (' + item.core + ')').join('; ') +
-      '. Защитный проводник идёт только на клеммник или шину PE.';
+      '. Защитный проводник идёт только на клеммник или шину PE.' + gaps;
   }
 
   // Ручные смещения элементов однолинейной схемы. Позиции удалённых аппаратов отбрасываются.
@@ -1420,7 +1458,7 @@ const H = typeof module === 'undefined' ? StudioHardware : require('./hardware.j
     ensureBusbars,addBridge,removeBridge,
     diagram,history,record,undo,redo,zoom,snap,railTarget,csvCell,demo,demos,terminals,terminalRows,setTerminal,
     phaseSummary,phaseWarnings,diagramPositions,inletCores,inletTarget,inletChecks,inletSides,earthing,coreColors,cableMarks,duplicateDevice,sourceOf,
-    protectiveFaults,readyForInstall,documentStatus,switchingKinds,
+    protectiveFaults,readyForInstall,mountReadiness,documentStatus,switchingKinds,connectionChecks,connections:CN,
     allBoards,boardOf,switchBoard,editBoard,addBoard,duplicateBoard,removeBoard,moveBoard,
     connectBoards,editBoardLink,disconnectBoards,stripBoard,setBoardPosition,
     tagConflicts,uniqueTags,houseDemo,boardCycles,layingCodes,insulations,linkRoles,linkKinds,
