@@ -984,6 +984,34 @@ const StudioDesigner = (() => {
     return box;
   }
 
+  // Полнота технических данных: какие паспортные поля известны для карточки.
+  // Поле считается заполненным только при наличии значения; выдуманных данных нет.
+  const DATA_FIELDS = [
+    ['наименование', part => part.name],
+    ['производитель', part => part.brand],
+    ['артикул', part => part.sku],
+    ['серия', part => part.series || part.family],
+    ['номинал', part => part.rating],
+    ['полюса', part => part.poles || (String(part.rating || '').match(/(\d+)\s*P/) || [])[1]],
+    ['ширина, мм', part => part.widthMm],
+    ['высота, мм', part => part.heightMm || (part.dims && part.dims.height)],
+    ['глубина, мм', part => part.depthMm || (part.dims && part.dims.depth)],
+    ['контакты', part => (part.pins || []).length],
+    ['сечение клемм', part => part.terminalSection],
+    ['источник паспорта', part => part.source],
+  ];
+  function completeness(part) {
+    const have = [];
+    const missing = [];
+    for (const [label, read] of DATA_FIELDS) {
+      let known = false;
+      try { known = !!read(part || {}); } catch { known = false; }
+      (known ? have : missing).push(label);
+    }
+    return {have:have.length, all:DATA_FIELDS.length, missing,
+      percent:Math.round(have.length / DATA_FIELDS.length * 100)};
+  }
+
   // Карточка паспорта выбранного объекта: только подтверждённые поля.
   function propertyCard(selected, project) {
     const M = model();
@@ -1023,6 +1051,19 @@ const StudioDesigner = (() => {
     row('Сечение проводников', links.length ? [...new Set(links.map(link => link.section ? link.section + ' мм²' : 'не задано'))].join(', ') : '—');
     if (terminals.length) row('Паспорт клемм', terminals.map(item => item.pin + (item.section ? ': ' + item.section + ' мм²' : '')).join(', '));
     row('Источник данных', status);
+    const done = completeness(part);
+    row('Полнота технических данных', done.have + ' из ' + done.all + ' · ' + done.percent + ' %');
+    const bar = h('div', 'ep-complete');
+    bar.setAttribute('role', 'img');
+    bar.setAttribute('aria-label', 'Заполнено ' + done.percent + ' % технических данных');
+    const fill = h('i', done.percent >= 75 ? 'high' : done.percent >= 40 ? 'mid' : 'low');
+    fill.style.width = done.percent + '%';
+    bar.append(fill);
+    const doneValue = h('dd', 'ep-complete-row');
+    doneValue.append(bar, h('small', '', done.missing.length
+      ? 'не хватает: ' + done.missing.join(', ')
+      : 'все поля заполнены'));
+    dl.append(h('dt', '', 'Заполнено'), doneValue);
     row('Паспорт оборудования', part.source ? 'Открыть документ' : '', part.source);
     return dl;
   }

@@ -147,6 +147,7 @@ const StudioCatPanel = (() => {
         distributionBlock:'XD', enclosure:'', accessory:'XA'}[item[3]] || 'Q',
       color: item[3] === 'accessory' ? 'gray' : item[3] === 'breaker' ? 'blue' : 'teal',
       rating: ratingOf(item), widthMm: null, source: absolute(SITE, item[13]),
+      series: item[12] || '', poles: item[6] || '',
       image: absolute(IMG, item[2]), category: label(item),
       status: 'imported', pins: Array.from({length:pinsOf(item)}, (_, i) => 'P' + (i + 1)),
       pinStatus: 'schematic', imported: true, passportConfirmed: false,
@@ -497,6 +498,23 @@ const StudioCatPanel = (() => {
     return groups.filter(key => hardware[key]).map(key => ({key, ...hardware[key]}));
   }
 
+  // Полнота технических данных позиции каталога. Схематические порты не считаются
+  // подтверждёнными контактами: нужно значение из паспорта.
+  function completenessOf(item) {
+    const set = params[item[0]] || {};
+    const fields = [
+      ['название', item[1]], ['артикул', item[0]], ['тип', item[3]],
+      ['номинал', ratingOf(item)], ['полюса', item[6]], ['модулей', item[11]],
+      ['серия', item[12]], ['фото', item[2]], ['источник', item[13]],
+      ['ширина, мм', set.widthMm], ['высота, мм', set.height], ['глубина, мм', set.depth],
+      ['контакты по паспорту', set.pins], ['сечение клемм', set.terminalSection],
+      ['момент затяжки', set.torque],
+    ];
+    const missing = fields.filter(([, value]) => !value).map(([label]) => label);
+    return {have:fields.length - missing.length, all:fields.length, missing,
+      percent:Math.round((fields.length - missing.length) / fields.length * 100)};
+  }
+
   function renderCard() {
     const item = state.sel;
     if (!item) {
@@ -511,10 +529,15 @@ const StudioCatPanel = (() => {
     nodes.push(photo, el('h3', {}, item[1]), el('p', {class:'catx-sku'}, item[0]));
     nodes.push(el('p', {class:'fine'}, label(item)));
     const list = el('dl');
+    const done = completenessOf(item);
     const rows = [['Тип', KIND_TITLES[item[3]] || item[3]], ['Номинал', ratingOf(item) || '—'],
-      ['Полюса', item[7] || '—'], ['Модулей', (item[11] || 1) + ' — условно'], ['Серия', item[12] || '—']];
+      ['Полюса', item[7] || '—'], ['Модулей', (item[11] || 1) + ' — условно'], ['Серия', item[12] || '—'],
+      ['Полнота данных', done.have + ' из ' + done.all + ' · ' + done.percent + ' %']];
     for (const [term, value] of rows) list.append(el('dt', {}, term), el('dd', {}, String(value)));
     nodes.push(list);
+    if (done.missing.length) {
+      nodes.push(el('p', {class:'fine'}, 'Не хватает: ' + done.missing.join(', ') + '.'));
+    }
     if (!params[item[0]]?.note) {
       const note = el('div', {class:'catx-note'});
       note.append(el('b', {}, 'Габариты и контакты не подтверждены'),

@@ -485,3 +485,13 @@ body:has(.ep-shell) .manual-fab{display:none}
 .sel-tools{display:inline-flex;gap:4px;align-items:center}
 .sel-tools[hidden]{display:none}
 [data-selection]{font-size:12px;color:var(--ep-muted,#5a6b73)}
+
+/* Полнота технических данных в карточке объекта. */
+.ep-complete{height:6px;border-radius:999px;background:#dde6e4;overflow:hidden;margin-top:4px}
+.ep-complete i{display:block;height:100%;border-radius:999px;background:#b4523b}
+.ep-complete i.mid{background:#c9902b}
+.ep-complete i.high{background:#0f6658}
+.ep-complete-row small{display:block;margin-top:3px;color:var(--ep-muted,#5a6b73);font-size:11.5px;line-height:1.35}
+@media(prefers-color-scheme:dark){
+  .ep-complete{background:#2c3a38}
+}
