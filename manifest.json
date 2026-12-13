@@ -1,10 +1,10 @@
 {
  "version": {
   "build": "20261213-2200",
-  "commit": "3b74556",
+  "commit": "ed7a3d2",
   "branch": "main",
   "dirty": false,
-  "date": "2026-12-13T19:08:03.459Z",
+  "date": "2026-12-13T19:17:25.641Z",
   "catalogVersion": "v1 · 2026-12-10 · 4138 артикулов",
   "catalogHash": "52a0b970ba92",
   "manualVersion": 7,
@@ -30,12 +30,12 @@
   {
    "path": "catalog/index.html",
    "bytes": 3219,
-   "sha256": "84aa604efe4f"
+   "sha256": "6d4c016fc500"
   },
   {
    "path": "catpanel.js",
-   "bytes": 35807,
-   "sha256": "4fd183aed1bc"
+   "bytes": 35855,
+   "sha256": "10c9d569bc19"
   },
   {
    "path": "data/se-catalog.js",
@@ -50,32 +50,32 @@
   {
    "path": "demo/apartment/index.html",
    "bytes": 3219,
-   "sha256": "84aa604efe4f"
+   "sha256": "6d4c016fc500"
   },
   {
    "path": "demo/house/index.html",
    "bytes": 3219,
-   "sha256": "84aa604efe4f"
+   "sha256": "6d4c016fc500"
   },
   {
    "path": "demo/index.html",
    "bytes": 3219,
-   "sha256": "84aa604efe4f"
+   "sha256": "6d4c016fc500"
   },
   {
    "path": "demo/multi/index.html",
    "bytes": 3219,
-   "sha256": "84aa604efe4f"
+   "sha256": "6d4c016fc500"
   },
   {
    "path": "demo/office/index.html",
    "bytes": 3219,
-   "sha256": "84aa604efe4f"
+   "sha256": "6d4c016fc500"
   },
   {
    "path": "demo/workshop/index.html",
    "bytes": 3219,
-   "sha256": "84aa604efe4f"
+   "sha256": "6d4c016fc500"
   },
   {
    "path": "designer.css",
@@ -90,7 +90,7 @@
   {
    "path": "docs/index.html",
    "bytes": 3219,
-   "sha256": "84aa604efe4f"
+   "sha256": "6d4c016fc500"
   },
   {
    "path": "ductroute.js",
@@ -140,7 +140,7 @@
   {
    "path": "index.html",
    "bytes": 3204,
-   "sha256": "8349ad34b4ad"
+   "sha256": "71ab9824ceb1"
   },
   {
    "path": "inlet.js",
@@ -160,7 +160,7 @@
   {
    "path": "local/index.html",
    "bytes": 3219,
-   "sha256": "84aa604efe4f"
+   "sha256": "6d4c016fc500"
   },
   {
    "path": "manual/data.js",
@@ -275,7 +275,7 @@
   {
    "path": "pricing/index.html",
    "bytes": 3219,
-   "sha256": "84aa604efe4f"
+   "sha256": "6d4c016fc500"
   },
   {
    "path": "projectdocs.js",

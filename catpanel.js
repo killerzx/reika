@@ -673,6 +673,7 @@ const StudioCatPanel = (() => {
     data: () => data,
     filter: (patch = {}) => { Object.assign(state, patch); return filtered(); },
     spec: item => specOf(item),
+    completeness: item => completenessOf(item),
     state,
   };
 })();
