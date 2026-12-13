@@ -123,8 +123,9 @@ const StudioDesigner = (() => {
       mk('Ссылка', {ep:'share'}, 'Ссылка доступа к проекту', 'hide-sm'),
       actButton('DXF', 'dxf', 'Экспорт эскиза DXF', 'hide-sm'),
       mk('Мануал', {ep:'manual'}, 'Руководство пользователя (F1)', 'hide-sm'),
-      mk('Обратная связь', {ep:'feedback'}, 'Сообщить об ошибке или предложить улучшение', 'hide-sm'),
     );
+    // Публичная статическая сборка: обращений к серверу нет, форма не нужна.
+    if (!window.REIKA_STATIC) actions.append(mk('Обратная связь', {ep:'feedback'}, 'Сообщить об ошибке или предложить улучшение', 'hide-sm'));
     const right = h('div', 'ep-tools');
     const fileInput = head?.querySelector('[data-file]');
     const more = h('details', 'ep-more');
@@ -141,8 +142,9 @@ const StudioDesigner = (() => {
       mk('⇱', {ep:'left'}, 'Свернуть библиотеку', 'icon hide-sm'),
       mk('⇲', {ep:'right'}, 'Свернуть свойства', 'icon hide-sm'),
       more,
-      mk('Кабинет', {ep:'account'}, 'Личный кабинет', 'hide-sm'),
     );
+    // В публичной демонстрации личного кабинета нет.
+    if (!window.REIKA_STATIC) right.append(mk('Кабинет', {ep:'account'}, 'Личный кабинет', 'hide-sm'));
     top.append(brand, project, actions, right);
 
     // --- Полосы состояния

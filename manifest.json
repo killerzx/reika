@@ -1,0 +1,351 @@
+{
+ "version": {
+  "build": "20261213-1600",
+  "commit": "69a1e33",
+  "branch": "main",
+  "dirty": false,
+  "date": "2026-12-13T09:19:59.458Z",
+  "catalogVersion": "v1 · 2026-12-10 · 4138 артикулов",
+  "catalogHash": "52a0b970ba92",
+  "manualVersion": 7,
+  "manualHash": "12a8a151e4af",
+  "node": "v26.12.1"
+ },
+ "files": [
+  {
+   "path": "404.html",
+   "bytes": 713,
+   "sha256": "d783fd6f56d0"
+  },
+  {
+   "path": "assistant.js",
+   "bytes": 4080,
+   "sha256": "4f97f873c88f"
+  },
+  {
+   "path": "catalog.js",
+   "bytes": 35888,
+   "sha256": "a4912f540a41"
+  },
+  {
+   "path": "catalog/index.html",
+   "bytes": 3219,
+   "sha256": "52d7ff9b6f3e"
+  },
+  {
+   "path": "catpanel.js",
+   "bytes": 34316,
+   "sha256": "5c4194b84f62"
+  },
+  {
+   "path": "data/se-catalog.js",
+   "bytes": 1426951,
+   "sha256": "52a0b970ba92"
+  },
+  {
+   "path": "demo-house.json",
+   "bytes": 27632,
+   "sha256": "e39a49697d43"
+  },
+  {
+   "path": "demo/apartment/index.html",
+   "bytes": 3219,
+   "sha256": "52d7ff9b6f3e"
+  },
+  {
+   "path": "demo/house/index.html",
+   "bytes": 3219,
+   "sha256": "52d7ff9b6f3e"
+  },
+  {
+   "path": "demo/index.html",
+   "bytes": 3219,
+   "sha256": "52d7ff9b6f3e"
+  },
+  {
+   "path": "demo/multi/index.html",
+   "bytes": 3219,
+   "sha256": "52d7ff9b6f3e"
+  },
+  {
+   "path": "demo/office/index.html",
+   "bytes": 3219,
+   "sha256": "52d7ff9b6f3e"
+  },
+  {
+   "path": "demo/workshop/index.html",
+   "bytes": 3219,
+   "sha256": "52d7ff9b6f3e"
+  },
+  {
+   "path": "designer.css",
+   "bytes": 29454,
+   "sha256": "06fda6f55004"
+  },
+  {
+   "path": "designer.js",
+   "bytes": 63785,
+   "sha256": "0c4827e8e3fe"
+  },
+  {
+   "path": "docs/index.html",
+   "bytes": 3219,
+   "sha256": "52d7ff9b6f3e"
+  },
+  {
+   "path": "ductroute.js",
+   "bytes": 19615,
+   "sha256": "897b687f86fb"
+  },
+  {
+   "path": "editor.js",
+   "bytes": 156021,
+   "sha256": "f9afd35fa174"
+  },
+  {
+   "path": "engineering.js",
+   "bytes": 17935,
+   "sha256": "eb3725847886"
+  },
+  {
+   "path": "exports.js",
+   "bytes": 44973,
+   "sha256": "1b18041972ae"
+  },
+  {
+   "path": "feedback.js",
+   "bytes": 26435,
+   "sha256": "f857d2399f23"
+  },
+  {
+   "path": "fonts/OFL.txt",
+   "bytes": 4425,
+   "sha256": "2758cf7a8728"
+  },
+  {
+   "path": "fonts/PT_Sans-Web-Bold.ttf",
+   "bytes": 470240,
+   "sha256": "3128bd5ecf01"
+  },
+  {
+   "path": "fonts/PT_Sans-Web-Regular.ttf",
+   "bytes": 442960,
+   "sha256": "9cc831490532"
+  },
+  {
+   "path": "hardware.js",
+   "bytes": 16635,
+   "sha256": "cd689650d4e4"
+  },
+  {
+   "path": "index.html",
+   "bytes": 3204,
+   "sha256": "704b31ef0660"
+  },
+  {
+   "path": "inlet.js",
+   "bytes": 8458,
+   "sha256": "11f40eba58ef"
+  },
+  {
+   "path": "labels.js",
+   "bytes": 6302,
+   "sha256": "5d7f99a76f2c"
+  },
+  {
+   "path": "linediagram.js",
+   "bytes": 27278,
+   "sha256": "693926ca1860"
+  },
+  {
+   "path": "local/index.html",
+   "bytes": 3219,
+   "sha256": "52d7ff9b6f3e"
+  },
+  {
+   "path": "manual/data.js",
+   "bytes": 102783,
+   "sha256": "12a8a151e4af"
+  },
+  {
+   "path": "manual/index.html",
+   "bytes": 1746,
+   "sha256": "cc0ab065a135"
+  },
+  {
+   "path": "manual/manual.css",
+   "bytes": 6754,
+   "sha256": "904c8dbd027a"
+  },
+  {
+   "path": "manual/manual.js",
+   "bytes": 9901,
+   "sha256": "acfe0c7ac67f"
+  },
+  {
+   "path": "manual/reika-manual.pdf",
+   "bytes": 3435559,
+   "sha256": "b76440839c81"
+  },
+  {
+   "path": "manual/shots/catalog.png",
+   "bytes": 289532,
+   "sha256": "73a20b8a9772"
+  },
+  {
+   "path": "manual/shots/catdetail.png",
+   "bytes": 551736,
+   "sha256": "3fcf196c7f4c"
+  },
+  {
+   "path": "manual/shots/catpanel.png",
+   "bytes": 442330,
+   "sha256": "7c43dccbe276"
+  },
+  {
+   "path": "manual/shots/designer.png",
+   "bytes": 125500,
+   "sha256": "0d3d2d6915e2"
+  },
+  {
+   "path": "manual/shots/editor.png",
+   "bytes": 266394,
+   "sha256": "2143d5c05af7"
+  },
+  {
+   "path": "manual/shots/export.png",
+   "bytes": 284796,
+   "sha256": "8923e873e5f4"
+  },
+  {
+   "path": "manual/shots/feedback-admin.png",
+   "bytes": 47313,
+   "sha256": "62a1844379c5"
+  },
+  {
+   "path": "manual/shots/feedback-form.png",
+   "bytes": 48236,
+   "sha256": "a050e4a3da25"
+  },
+  {
+   "path": "manual/shots/inlet.png",
+   "bytes": 75183,
+   "sha256": "b346d6a90f90"
+  },
+  {
+   "path": "manual/shots/inspector.png",
+   "bytes": 84067,
+   "sha256": "c783426dbb44"
+  },
+  {
+   "path": "manual/shots/labels.png",
+   "bytes": 164147,
+   "sha256": "ac432cb29027"
+  },
+  {
+   "path": "manual/shots/mount.png",
+   "bytes": 179935,
+   "sha256": "6999d1d32c30"
+  },
+  {
+   "path": "model.js",
+   "bytes": 92167,
+   "sha256": "18b9fb049591"
+  },
+  {
+   "path": "mountview.js",
+   "bytes": 75834,
+   "sha256": "d582179b2170"
+  },
+  {
+   "path": "multi.js",
+   "bytes": 19050,
+   "sha256": "dbd48c8cbeff"
+  },
+  {
+   "path": "overlap.js",
+   "bytes": 13196,
+   "sha256": "00969f206242"
+  },
+  {
+   "path": "placement.js",
+   "bytes": 11959,
+   "sha256": "1c032a605a90"
+  },
+  {
+   "path": "pricing/index.html",
+   "bytes": 3219,
+   "sha256": "52d7ff9b6f3e"
+  },
+  {
+   "path": "projectdocs.js",
+   "bytes": 54673,
+   "sha256": "2de26d9833f5"
+  },
+  {
+   "path": "projectscheme.js",
+   "bytes": 11127,
+   "sha256": "a11699ed7135"
+  },
+  {
+   "path": "qrcode.js",
+   "bytes": 56694,
+   "sha256": "18ae399f8118"
+  },
+  {
+   "path": "routing.js",
+   "bytes": 17174,
+   "sha256": "e1b9a2c671f2"
+  },
+  {
+   "path": "selectivity.js",
+   "bytes": 12603,
+   "sha256": "509cef29d2fd"
+  },
+  {
+   "path": "sheet.js",
+   "bytes": 6714,
+   "sha256": "9b8f4a6ee329"
+  },
+  {
+   "path": "shortcircuit.js",
+   "bytes": 11612,
+   "sha256": "0d2d002af8cb"
+  },
+  {
+   "path": "site.js",
+   "bytes": 29771,
+   "sha256": "739c583e2091"
+  },
+  {
+   "path": "storage.js",
+   "bytes": 5138,
+   "sha256": "c645402bd76d"
+  },
+  {
+   "path": "style.css",
+   "bytes": 28208,
+   "sha256": "397b3ad9b44f"
+  },
+  {
+   "path": "support.js",
+   "bytes": 11600,
+   "sha256": "2bf47da62282"
+  },
+  {
+   "path": "thermal.js",
+   "bytes": 7498,
+   "sha256": "448b4bd7bd75"
+  },
+  {
+   "path": "ugo.js",
+   "bytes": 19626,
+   "sha256": "d5639ae4be99"
+  },
+  {
+   "path": "vectors.js",
+   "bytes": 6806,
+   "sha256": "1828c1689510"
+  }
+ ]
+}

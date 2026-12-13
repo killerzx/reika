@@ -5,13 +5,17 @@ const localKey='reika-v2-local';
 let routeToken=0, editor, currentUrl=location.pathname+location.hash;
 // Публичная статическая сборка: без входа, облака и обращений.
 const staticDemo=window.REIKA_STATIC===true;
-const hosted=!staticDemo&&/^https?:$/.test(location.protocol);
+const web=/^https?:$/.test(location.protocol);
+// На сервере и на GitHub Pages адрес страницы задаёт путь, а не решётка:
+// сборка создаёт отдельную папку для каждого маршрута, поэтому F5 не теряет страницу.
+const pathRouting=web;
+const hosted=!staticDemo&&web;
 // Импортированные карточки Schneider Electric восстанавливаются до загрузки проекта:
 // иначе сохранённый проект с такой позицией не пройдёт проверку формата.
 try { if (typeof StudioCatPanel !== 'undefined') StudioCatPanel.hydrate(); } catch {}
 
 function navigate(route){
-  const target=hosted?(route==='home'?'/':'/'+route):'#'+route;
+  const target=pathRouting?(route==='home'?'/':'/'+route):'#'+route;
   if(target===location.pathname+location.hash||target===location.hash)return;
   history.pushState(null,'',target);
   showPage();
@@ -49,7 +53,7 @@ const home=`
 <section class="marketing"><p class="eyebrow">Демонстрационные проекты</p><h2>Готовые примеры</h2><p>Три проекта из подтверждённых карточек каталога: компоновка, трассы, паспортные карты клемм и документы.</p><div class="features" id="demo-list"></div></section>`;
 
 const docs=`<article class="prose"><p class="eyebrow">Документация</p><h1>Как работать с Рейкой</h1>
-<h2>Создать проект</h2><p>В личном кабинете создайте проект для хранения на сервере. Локальный редактор сохраняет один проект в браузере. Используйте JSON для переноса и резервного копирования. Поддерживаются файлы первого MVP.</p>
+<h2>Создать проект</h2><p>${staticDemo?'В публичной демонстрации проекты хранятся в браузере. В серверной версии проект создаётся в личном кабинете.':'В личном кабинете создайте проект для хранения на сервере. Локальный редактор сохраняет один проект в браузере.'} Используйте JSON для переноса и резервного копирования. Поддерживаются файлы первого MVP.</p>
 <h2>Компоновка</h2><p>Выберите корпус или задайте рейки вручную. Нажатие на позицию каталога занимает ближайший свободный участок, перетаскивание задаёт позицию. На телефоне и планшете доступны нажатие по каталогу и точный перенос через поля «Рейка» и «Место». Пустая область холста перемещает вид. Кнопки масштаба доступны на любом экране. Ctrl/⌘+Z отменяет действие, Ctrl/⌘+Shift+Z повторяет.</p>
 <h2>Соединения и документы</h2><p>На вкладке «Провода» выберите последовательно два порта. Рейка строит ортогональную трассу вдоль свободных полей рисунка. В журнале меняются маркировка и цвет, добавляются ручные точки и восстанавливается автоматический маршрут. Пересечения с корпусами аппаратов отмечаются пунктиром. Порты и расстояния эскизные.</p>
 <h2>Форматы</h2><p>SVG содержит текущее представление, DXF R12 — эскизную геометрию в условных единицах, XLSX — спецификацию, журнал соединений и монтажные позиции. В меню «Экспорт» можно скачать векторный PDF с транслитерацией. «Печать / PDF» открывает браузерную версию документа на русском языке.</p>
@@ -59,7 +63,7 @@ const docs=`<article class="prose"><p class="eyebrow">Документация</
 const pricing=`<section class="marketing"><p class="eyebrow">Тарифы</p><h1>Доступ к текущей версии</h1>
 <div class="features"><article><h3>Демо</h3><p>Бесплатно, без аккаунта. Пример щита, редактор, экспорт JSON и CSV.</p><a href="#demo">Попробовать →</a></article>
 <article><h3>Локально</h3><p>Бесплатно. Данные в браузере и перенос через JSON.</p><a href="#local">Начать →</a></article>
-<article><h3>Свой сервер</h3><p>Регистрация, личный кабинет и хранение в SQLite. При самостоятельном размещении оплачивается только выбранная вами инфраструктура.</p><a href="#account">Личный кабинет →</a></article></div>
+<article><h3>Свой сервер</h3><p>Регистрация, личный кабинет и хранение в SQLite. При самостоятельном размещении оплачивается только выбранная вами инфраструктура.</p>${staticDemo?'<p class="fine">В публичной демонстрации вход и облачное хранение отключены.</p>':'<a href="#account">Личный кабинет →</a>'}</article></div>
 <p class="fine">Платные тарифы, выставление счетов и платежи пока не реализованы.</p></section>`;
 
 function catalogPage() {
@@ -238,7 +242,8 @@ async function showPage() {
   currentUrl=location.pathname+location.hash;
   editor?.dispose();editor=undefined;
   const token=++routeToken;
-  const [route,id]=(location.hash.slice(1)||(hosted?location.pathname.slice(1):'')).split('/');
+  const pathRoute=pathRouting?decodeURIComponent(location.pathname).replace(/^\/+|\/+$/g,''):'';
+  const [route,id]=(location.hash.slice(1)||pathRoute).split('/');
   for(const link of document.querySelectorAll('header nav a')){
     if(link.hash==='#'+route)link.setAttribute('aria-current','page');else link.removeAttribute('aria-current');
   }

@@ -4,7 +4,7 @@
 window.REIKA_MANUAL = {
   version: 7,
   updated: '2026-12-13',
-  build: '20261213-1400',
+  build: '20261213-1600',
   groups: [
     {id:'start', title:'Начало работы'},
     {id:'ui', title:'Рабочее место ElectroPanel Designer'},
