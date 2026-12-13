@@ -60,7 +60,8 @@ const RailEditor = (() => {
       <span class="fine" data-board-count></span></div><div class="canvas-tools">
       <button data-act="layout" aria-pressed="true">Компоновка</button><button data-act="wiring" aria-pressed="false">Провода</button><button data-act="diagram" aria-pressed="false">Однолинейная</button><button data-act="spec" aria-pressed="false">Спецификация</button>
       <button data-act="out" aria-label="Уменьшить">−</button><output data-scale></output><button data-act="in" aria-label="Увеличить">+</button>
-      <button data-act="fit">Вписать</button><label class="font-size">Шрифт<select data-font aria-label="Размер подписей"><option value="0.8">Мелкий</option><option value="1" selected>Обычный</option><option value="1.25">Крупный</option><option value="1.5">Очень крупный</option></select></label><button data-act="auto-format">Формат авто</button><button data-act="animate" hidden>Показать сборку</button></div>
+      <button data-act="fit">Вписать</button><button data-act="fullscreen" aria-label="Полный экран" title="Полный экран (F11)">⛶</button><output data-selection hidden></output>
+      <span class="sel-tools" data-sel-tools hidden><button data-act="align-left" title="Выровнять по левому краю">⇤</button><button data-act="align-center" title="Выровнять по центру">↔</button><button data-act="align-top" title="Выровнять по верху">⇧</button><button data-act="group-delete" title="Удалить выбранные аппараты">Удалить</button></span><label class="font-size">Шрифт<select data-font aria-label="Размер подписей"><option value="0.8">Мелкий</option><option value="1" selected>Обычный</option><option value="1.25">Крупный</option><option value="1.5">Очень крупный</option></select></label><button data-act="auto-format">Формат авто</button><button data-act="animate" hidden>Показать сборку</button></div>
       <svg class="canvas" data-svg role="group" aria-label="Графический холст"></svg><p class="fine canvas-note" data-hint>Перетащите аппарат на рейку. Пустая область перемещает холст. Масштаб — колесом или кнопками.</p></section>
       <aside class="editor-side inspector"><h2>Свойства</h2><form data-project>
       <label>Сеть<select name="supply"><option value="">Укажите сеть</option><option value="230">Однофазная · 230 В</option><option value="400">Трёхфазная · 400 В</option></select></label><label>Название<input name="title" maxlength="80" required></label><label>Корпус<select name="enclosure"><option value="">Пользовательские рейки</option></select></label>
@@ -203,8 +204,10 @@ const RailEditor = (() => {
     const action = key => root.querySelector('[data-act="'+key+'"]');
     const canvas = q('svg'), g = M.geometry;
     let history = M.history(M.validate(initial)), selected, drag, mode='layout', view={x:0,y:0,k:1};
+    // Групповое выделение: Shift+щелчок добавляет аппарат, обычный щелчок сбрасывает.
+    let selectedIds = new Set(), clipDevices = [];
     let saving = false, saved=history.now, animationTimer, portStart, wireId, addingVia=false, proposed;
-    let inletId, pendingCore, startInletCore, collapsedBoards=new Set(), projectId=options.projectId, autosaveTimer, clipDevice;
+    let inletId, pendingCore, startInletCore, collapsedBoards=new Set(), projectId=options.projectId, autosaveTimer;
     let lastRoutesProject, cachedRoutes, partPage=0, planned, fontsLoaded, autoSheet;
     const routes=()=>{if(lastRoutesProject!==project()){lastRoutesProject=project();cachedRoutes=R.routes(project());}return cachedRoutes;};
     const dirty=()=>!demo&&JSON.stringify(saved)!==JSON.stringify(history.now);
@@ -946,7 +949,7 @@ const RailEditor = (() => {
       for (const [index,d] of project().devices.entries()) {
         const {x,y}=xy(d), part=M.catalog.devices[d.part], w=part.width*g.pitch;
         const item=svg('g',{'data-id':d.id,tabindex:'0',role:'button','aria-label':d.tag+' '+d.label,
-          transform:`translate(${x} ${y})`,class:'module '+(selected===d.id?'selected':'')});
+          transform:`translate(${x} ${y})`,class:'module '+(selectedIds.has(d.id)?'selected':'')});
         item.style.setProperty('--arrival',Math.min(index,30)*75+'ms');
         item.append(svg('title',{},d.tag+' · '+d.label));
         if(mode==='diagram')item.append(V.symbol(part.kind,0,0,w,g.height));
@@ -955,7 +958,12 @@ const RailEditor = (() => {
         // На однолинейной схеме показываем характеристику аппарата, а не артикул.
         const note=mode==='diagram'?(part.rating||part.kind):(part.sku||d.label);
         if (w>=46) item.append(svg('text',{x:(w-2)/2,y:mode==='diagram'?57:53,'text-anchor':'middle',class:'module-note'},note.slice(0,Math.floor(w/5))));
-        item.addEventListener('keydown',e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();selected=d.id;render();q('device').elements.tag.focus();}});
+        item.addEventListener('keydown',e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();selected=d.id;selectedIds=new Set([d.id]);syncSelection();render();q('device').elements.tag.focus();}});
+        // Подтверждённые габариты: ширина модуля 17,5 мм, высота 90 мм по DIN 43880.
+        if(selectedIds.has(d.id)){
+          const mmW=Number(part.widthMm)||Number((part.width*17.5).toFixed(1));
+          item.append(svg('text',{x:(w-2)/2,y:g.height+16,'text-anchor':'middle',class:'module-size'},mmW+' × 90 мм'));
+        }
         stage.append(item);
         if(mode==='wiring'){
           for(const pin of part.pins){
@@ -1090,6 +1098,10 @@ const RailEditor = (() => {
       action('undo').disabled=!history.past.length;
       action('redo').disabled=!history.future.length;
       const d=p.devices.find(d=>d.id===selected), df=q('device');
+      // Выделение могло устареть после отмены или удаления.
+      for(const id of [...selectedIds]) if(!p.devices.some(item=>item.id===id)) selectedIds.delete(id);
+      if(selected&&!p.devices.some(item=>item.id===selected)) selected=undefined;
+      syncSelection();
       df.hidden=!d;
       if(d) {
         const part=M.catalog.devices[d.part];
@@ -1855,6 +1867,35 @@ const RailEditor = (() => {
     function zoomAt(anchor,factor){view=M.zoom(view,anchor,view.k*factor);positionStage();}
     for(const [key,factor] of [['in',1.25],['out',.8]]) action(key).onclick=()=>zoomAt({x:canvas.clientWidth/2,y:canvas.clientHeight/2},factor);
     action('fit').onclick=fit;
+    action('fullscreen').onclick=()=>{
+      if(document.fullscreenElement) document.exitFullscreen?.();
+      else document.documentElement.requestFullscreen?.().catch(()=>status('Браузер не разрешил полноэкранный режим.'));
+    };
+    // Выравнивание и групповые действия работают по выделенным аппаратам.
+    for(const [act,modeAlign] of [['align-left','left'],['align-center','centerX'],['align-top','top']]){
+      const button=action(act); if(!button) continue;
+      button.onclick=()=>{
+        const ids=[...selectedIds];
+        if(ids.length<2) return status('Выделите два аппарата и больше: Shift+щелчок.');
+        commit(pr=>M.alignDevices(pr,pr.id,ids,modeAlign),'Аппараты выровнены.');
+        render();
+      };
+    }
+    const deleteButton=action('group-delete');
+    if(deleteButton) deleteButton.onclick=()=>{
+      const ids=[...selectedIds];
+      if(!ids.length) return status('Нет выделенных аппаратов.');
+      if(!confirm('Удалить аппаратов: '+ids.length+'? Проводники этих аппаратов тоже будут удалены.')) return;
+      try{ commit(pr=>ids.reduce((next,id)=>M.remove(next,id),pr),'Удалено аппаратов: '+ids.length+'.'); }
+      catch(error){ status(error.message); }
+      selected=undefined;selectedIds=new Set();syncSelection();render();
+    };
+    function syncSelection(){
+      const out=q('selection'), tools=q('sel-tools');
+      const count=selectedIds.size;
+      if(out){ out.hidden=count<2; out.textContent='Выбрано: '+count; }
+      if(tools) tools.hidden=count<1;
+    }
     canvas.style.setProperty('--ld-font','1');
     q('font').onchange=()=>{
       // Крупный шрифт применяется к однолинейной схеме: на общей схеме подписи щитов уже мелкие.
@@ -1949,6 +1990,7 @@ const RailEditor = (() => {
       const path=e.target.closest('[data-wire]');
       if(path){
         wireId=path.dataset.wire;
+        selectedIds=new Set();syncSelection();
         q('wires-panel').open=true;
         fillWireForm();
         draw();
@@ -1978,6 +2020,11 @@ const RailEditor = (() => {
       }
       const id=e.target.closest('[data-id]')?.dataset.id;
       const d=project().devices.find(d=>d.id===id);
+      if(d&&mode==='layout'){
+        if(e.shiftKey){ if(selectedIds.has(d.id))selectedIds.delete(d.id); else selectedIds.add(d.id); }
+        else if(!selectedIds.has(d.id)) selectedIds=new Set([d.id]);
+        selected=d.id;syncSelection();render();
+      }
       if(pendingCore&&d&&mode!=='diagram'){
         connectInletCore(pendingCore.inlet,pendingCore.core,d.id);
         pendingCore=undefined;
@@ -2108,12 +2155,24 @@ const RailEditor = (() => {
       if(!root.isConnected||!(e.ctrlKey||e.metaKey)||e.altKey||e.target.matches('input,textarea,select'))return;
       if(e.key.toLowerCase()==='s'){e.preventDefault();action('save').click();return;}
       if(e.key.toLowerCase()==='z') {e.preventDefault();action(e.shiftKey?'redo':'undo').click();return;}
-      if(e.key.toLowerCase()==='c'&&selected){clipDevice=selected;status('Аппарат скопирован. Ctrl+V вставляет копию.');return;}
-      if(e.key.toLowerCase()==='v'&&clipDevice){
-        const id=newId();
+      if(e.key.toLowerCase()==='c'&&selectedIds.size){
+        clipDevices=[...selectedIds];
+        status('Аппаратов скопировано: '+clipDevices.length+'. Ctrl+V вставляет копии без проводников.');
+        return;
+      }
+      if(e.key.toLowerCase()==='v'&&clipDevices.length){
+        const ids=clipDevices.map(()=>newId());
         try {
-          commit(pr=>M.duplicateDevice(pr,clipDevice,()=>id),'Копия аппарата вставлена.');
-          selected=id;render();
+          commit(pr=>{
+            let next=pr;
+            for(let index=0;index<clipDevices.length;index++){
+              const source=clipDevices[index];
+              if(!next.devices.some(item=>item.id===source)) throw Error('Аппарат-источник удалён: копия невозможна.');
+              next=M.duplicateDevice(next,source,()=>ids[index]);
+            }
+            return next;
+          },'Вставлено аппаратов: '+ids.length+'. Проводники нужно проложить заново.');
+          selectedIds=new Set(ids); selected=ids.at(-1); syncSelection(); render();
         } catch(error) { status(error.message); }
       }
     };

@@ -156,10 +156,12 @@ const StudioDesigner = (() => {
     const tabDefs = [
       ['visual','Визуальный редактор','▦'],
       ['schemes','Схемы и провода','⌁'],
-      ['loads','Калькулятор нагрузок','∑'],
-      ['labels','Наклейки','▤'],
+      ['diagram','Однолинейная','⊶'],
+      ['loads','Расчёты','∑'],
+      ['labels','Маркировка','▤'],
       ['spec','Спецификация','☰'],
-      ['estimate','Корзина сметы','₽'],
+      ['estimate','Смета','₽'],
+      ['docs','Документация','▥'],
       ['compare','Сравнение производителей','⇄'],
       ['engineering','Инженерные расчёты','ƒ'],
       ['assistant','AI-ассистент','✦'],
@@ -212,11 +214,12 @@ const StudioDesigner = (() => {
     const views = h('div', 'ep-views');
     views.style.cssText = 'display:flex;flex-direction:column;flex:1;min-height:0';
     const defs = {
-      canvas:['Визуальный редактор','Компоновка, связи и однолинейная схема щита'],
-      loads:['Калькулятор нагрузок','Отходящие линии, распределение по фазам и предварительный подбор'],
-      labels:['Наклейки и маркировка','Аппараты, клеммы, проводники, линии и предупреждающие надписи'],
-      spec:['Спецификация','Оборудование, журнал соединений и статус документации'],
-      estimate:['Корзина сметы','Стоимость оборудования с ручной правкой цен'],
+      canvas:['Визуальный редактор','Физическая компоновка, коммутация и однолинейная схема щита'],
+      loads:['Расчёты','Нагрузки, токи линий, распределение по фазам и предварительный подбор'],
+      labels:['Маркировка','Аппараты, клеммы, проводники, линии и предупреждающие надписи'],
+      docs:['Документация','Паспорта, журнал соединений, статус готовности и печать проекта'],
+      spec:['Спецификация','Оборудование и журнал соединений'],
+      estimate:['Смета','Стоимость оборудования с ручной правкой цен'],
       compare:['Сравнение производителей','Альтернативы по характеристикам, размерам и цене'],
       engineering:['Инженерные расчёты','КЗ, селективность, нагрев и проверки линий'],
       assistant:['AI-ассистент','Помощник по данным текущего проекта'],
@@ -247,8 +250,9 @@ const StudioDesigner = (() => {
     // Схемы — тот же холст, переключение режима.
     const schemeTools = h('div', 'group');
     schemeTools.style.marginLeft = 'auto';
-    for (const [key, label] of [['wiring','Связи'],['diagram','Однолинейная'],['scheme','Все щиты'],['mount','Физическая компоновка']]) {
+    for (const [key, label] of [['layout','Компоновка'],['wiring','Коммутация'],['diagram','Однолинейная'],['scheme','Все щиты'],['mount','Физическая компоновка']]) {
       const b = h('button','',label); b.type='button'; b.dataset.act = key; b.dataset.epMode = key;
+      if (key === 'layout') b.setAttribute('aria-pressed','true');
       schemeTools.append(b);
     }
     nodes.canvas.head.append(schemeTools);
@@ -311,12 +315,11 @@ const StudioDesigner = (() => {
       for (const b of tabs.querySelectorAll('.ep-tab')) b.setAttribute('aria-selected', String(b.dataset.tab === key));
       // Вкладки «Визуальный редактор» и «Схемы и провода» показывают один холст.
       for (const [name, item] of Object.entries(nodes)) item.view.classList.toggle('active',
-        name === key || ((key === 'schemes' || key === 'visual') && name === 'canvas'));
-      if (key === 'schemes') {
-        nodes.canvas.view.classList.add('active');
-        nodes.canvas.head.querySelector('[data-ep-mode]')?.focus({preventScroll:true});
-      }
+        name === key || (['schemes','visual','diagram'].includes(key) && name === 'canvas'));
+      if (key === 'schemes') root.querySelector('[data-act="wiring"]')?.click();
+      if (key === 'diagram') root.querySelector('[data-act="diagram"]')?.click();
       if (key === 'visual') root.querySelector('[data-act="layout"]')?.click();
+      if (key === 'docs' && !nodes.docs.body.childElementCount) renderDocs(root);
       if (key === 'manual') return;
       if (key === 'loads' || key === 'spec') {
         // Списки обновляются общим render() редактора.
@@ -979,9 +982,81 @@ const StudioDesigner = (() => {
     return box;
   }
 
+  // Карточка паспорта выбранного объекта: только подтверждённые поля.
+  function propertyCard(selected, project) {
+    const M = model();
+    const part = M?.catalog.devices[selected.part] || {};
+    const links = (project?.links || []).filter(link => link.a.device === selected.id || link.b.device === selected.id);
+    const terminals = Array.isArray(selected.terminals) ? selected.terminals : [];
+    const poles = part.poles || (String(part.rating || '').match(/(\d+)\s*P/) || [])[1] || '';
+    const width = part.widthMm ? num(part.widthMm) : (part.width ? num(part.width * 17.5) : '');
+    const height = part.heightMm ? num(part.heightMm) : (part.dims?.height ? num(part.dims.height) : '90');
+    const depth = part.depthMm ? num(part.depthMm) : (part.dims?.depth ? num(part.dims.depth) : '');
+    const dims = width ? width + ' × ' + height + (depth ? ' × ' + depth : '') + ' мм' + (part.widthMm ? '' : ' (по модулям)') : '—';
+    const status = {documented:'данные производителя', template:'шаблон, требует проверки', rounded:'округлено', imported:'каталог, нет паспорта', user:'своё оборудование'}[part.status] || 'не указан';
+    const contactText = (part.pins || []).length ? part.pins.join(', ') + ' · ' + ((part.pinStatus === 'schematic') ? 'условные порты' : 'клеммы по паспорту') : '—';
+    const dl = h('dl','ep-fields');
+    const row = (label, value, href) => {
+      const dt = h('dt','',label);
+      const dd = h('dd');
+      if (href && value) {
+        const a = h('a','',value); a.href = href; a.target = '_blank'; a.rel = 'noopener noreferrer';
+        dd.append(a);
+      } else dd.textContent = value || '—';
+      dl.append(dt, dd);
+    };
+    row('Производитель', part.brand);
+    row('Серия', part.series || part.family);
+    row('Артикул', part.sku);
+    row('Назначение', part.name);
+    row('Номинальный ток / характеристика', part.rating);
+    row('Количество полюсов', poles);
+    row('Габариты (Ш × В × Г)', dims);
+    row('Контакты', contactText);
+    row('Подключённые проводники', links.length ? links.map(link => {
+      const other = link.a.device === selected.id ? link.b : link.a;
+      const device = (project.devices || []).find(item => item.id === other.device);
+      return link.tag + ' → ' + (device ? device.tag : 'другой щит') + ' · ' + other.pin;
+    }).join('; ') : 'нет');
+    row('Сечение проводников', links.length ? [...new Set(links.map(link => link.section ? link.section + ' мм²' : 'не задано'))].join(', ') : '—');
+    if (terminals.length) row('Паспорт клемм', terminals.map(item => item.pin + (item.section ? ': ' + item.section + ' мм²' : '')).join(', '));
+    row('Источник данных', status);
+    row('Паспорт оборудования', part.source ? 'Открыть документ' : '', part.source);
+    return dl;
+  }
+
+  function renderDocs(root) {
+    const nodes = state.nodes;
+    if (!nodes?.docs) return;
+    const project = state.project || null;
+    const box = h('div','ep-card-panel');
+    box.append(h('h3','','Документы проекта'));
+    box.append(h('p','ep-note', model()?.documentStatus && project ? model().documentStatus(project) : 'Откройте проект, чтобы получить статус документации.'));
+    const list = h('div','ep-template');
+    for (const [title, text, act] of [
+      ['Пакет PDF', 'Титул, схемы, спецификация и журнал соединений.', 'pdf-full'],
+      ['Печать', 'Печать текущего листа или сохранение в PDF браузером.', 'print'],
+      ['Журнал проводов CSV', 'Маркировка, аппараты, клеммы и сечения.', 'schedule-csv'],
+      ['Маркировка', 'Наклейки на аппараты и клеммы.', 'labels'],
+    ]) {
+      const card = h('article','ep-tpl');
+      card.append(h('b','',title), h('span','',text));
+      const b = h('button','', 'Открыть'); b.type = 'button';
+      b.onclick = () => {
+        if (act === 'labels') return showTab('labels');
+        root.querySelector('[data-act="' + act + '"]')?.click();
+      };
+      card.append(b);
+      list.append(card);
+    }
+    box.append(list);
+    nodes.docs.body.replaceChildren(box);
+  }
+
   // ---------- Обновление после render() ----------
   function update(root, project) {
     if (!state.api) return;
+    state.project = project;
     const nodes = state.nodes;
     if (!nodes) return;
     const objectHead = nodes && root.querySelector('.ep-object-head');
@@ -989,12 +1064,15 @@ const StudioDesigner = (() => {
       const selected = state.api.selected?.();
       if (selected) {
         const part = model().catalog.devices[selected.part] || {};
-        objectHead.replaceChildren(h('b','',selected.tag || 'Аппарат'), h('span','',[part.brand, part.sku, part.rating].filter(Boolean).join(' · ') || part.name || ''));
+        const head = h('div','ep-object');
+        head.append(h('b','',selected.tag || 'Аппарат'), h('span','',[part.brand, part.sku, part.rating].filter(Boolean).join(' · ') || part.name || ''));
+        objectHead.replaceChildren(head, propertyCard(selected, project));
       } else {
         const supply = project?.supply ? (model().supplyNames[project.supply] || project.supply + ' В') : 'сеть не указана';
         objectHead.replaceChildren(h('b','',project?.title || 'Щит'), h('span','', (project?.rows || []).join(' × ') + ' мест · ' + supply));
       }
     }
+    if (state.tab === 'docs') renderDocs(root);
     if (state.tab === 'loads') renderLoads(root);
     if (state.tab === 'estimate') renderEstimate(root);
     if (state.tab === 'compare') renderCompare(root);

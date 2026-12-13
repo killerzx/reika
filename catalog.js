@@ -355,6 +355,13 @@ const StudioCatalog = (() => {
       source:'https://cdn-storage-product-mdm-dam-prod-eastus-01.azureedge.net/pdf/D12000156839477.pdf',
       status:'rounded', evidence:'Ширина 8,2 мм; PE-клемма.',
     }),
+    // Гребенчатая шина Acti9: ширина 220 мм и 12 модулей по паспорту A9XPH112.
+    seA9XPH112:verified('busbar',2,6,{
+      name:'Гребенчатая шина Acti9 A9XPH112, 1L, 12 модулей', brand:'Schneider Electric', sku:'A9XPH112',
+      widthMm:220, rating:'1L · 12 модулей · 100 А · 415 В',
+      source:'https://www.se.com/us/en/product/A9XPH112', checked:'2026-12-13',
+      evidence:'Высота и глубина в паспорте не указаны — для компоновки ширина подтверждена.',
+    }),
     seTrv42sc:verified('terminal',1,2,{
       name:'Linergy TR NSYTRV42SC с размыкателем 4 мм²', brand:'Schneider Electric', sku:'NSYTRV42SC', widthMm:6.2,
       rating:'4 мм² · 20 А · 500 В · размыкатель', dims:{height:49.1, depth:57.8}, terminalSection:6,
@@ -417,6 +424,22 @@ const StudioCatalog = (() => {
     devices[key] = {...spec, icn:6, icu:10, dims:{height:88, depth:69}, torque:2.8,
       terminalSection:35, ...(current && abbLosses['C' + current[1]] ? {losses:abbLosses['C' + current[1]]} : {}),
       passportSource:abbS200Doc, passportDate:'2026-12-10'};
+  }
+
+  // Паспортные данные Acti9 iC60N из карточки A9F74116: 85 × 78,5 мм,
+  // клеммы до 25 мм², момент 2 Н·м, ширина 18 мм на полюс.
+  const ic60Doc = 'https://www.se.com/hk/en/product/A9F74116/miniature-circuit-breaker-mcb-acti9-ic60n-1p-16a-c-curve-6000a-iec-en-608981-10ka-iec-en-609472';
+  for (const [key, spec] of Object.entries(devices)) {
+    if (spec.brand !== 'Schneider Electric' || !String(spec.name).startsWith('Acti9 iC60N')) continue;
+    devices[key] = {...spec, dims:{height:85, depth:78.5}, torque:2, terminalSection:25,
+      passportSource:ic60Doc, passportDate:'2026-12-13'};
+  }
+
+  // Счётчики Acti9 iEM: габарит 90 × 95 × 69 мм по паспорту A9MEM3150.
+  const meterDoc = 'https://iportal2.schneider-electric.com/Contents/docs/SQD-A9MEM3150_DATASHEET.PDF';
+  for (const [key, spec] of Object.entries(devices)) {
+    if (spec.brand !== 'Schneider Electric' || !String(spec.name).startsWith('Acti9 iEM')) continue;
+    devices[key] = {...spec, dims:{height:95, depth:69}, passportSource:meterDoc, passportDate:'2026-12-13'};
   }
 
   // Инженерные поля: только то, что есть в документе производителя.

@@ -343,3 +343,5 @@ dialog.feedback-dialog .ep-field-grid{display:grid;grid-template-columns:1fr 1fr
 @media print{.feedback-fab{display:none!important}}
 
 .beta-banner{margin:0 0 16px;padding:10px 14px;border:1px solid #e5c07b;background:#fff7e6;border-radius:10px;color:#6b4a12;font-size:14px;line-height:1.45}
+/* Подтверждённые габариты выбранного аппарата, мм. */
+.module-size{fill:#0b5f55;font-size:9px;font-weight:700}
