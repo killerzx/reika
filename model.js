@@ -1192,7 +1192,8 @@ const H = typeof module === 'undefined' ? StudioHardware : require('./hardware.j
     p=add(p,group10,'ap-g4',{row:0,slot:7});
     p=add(p,group16,'ap-g5',{row:1,slot:0});
     p=add(p,group10,'ap-g6',{row:1,slot:1});
-    p=add(p,'seTrv22pe','ap-pe',{row:1,slot:6});
+    // PE 6 мм²: клемма NSYTRV42PE (жёсткий и гибкий 0,14–6 мм²).
+    p=add(p,'seTrv42pe','ap-pe',{row:1,slot:6});
     p=editDevice(p,'ap-pe',{tag:'XPE1'});
     p=setTerminal(p,'ap-input','P1',{label:'1/L1',purpose:'Ввод L',section:'6'});
     p=setTerminal(p,'ap-input','P2',{label:'2/N',purpose:'Ввод N',section:'6'});
@@ -1219,7 +1220,8 @@ const H = typeof module === 'undefined' ? StudioHardware : require('./hardware.j
     const meter=verifiedPart('meter',5,()=>true);
     p=add(p,meter,'of-meter',{row:0,slot:0});
     p=add(p,input,'of-input',{row:0,slot:5});
-    p=add(p,'seTrv22pe','of-pe',{row:2,slot:0});
+    // PE 10 мм²: клемма NSYTRV62PE (жёсткий и гибкий 0,2–10 мм²).
+    p=add(p,'seTrv62pe','of-pe',{row:2,slot:0});
     p=editDevice(p,'of-pe',{tag:'XPE1'});
     for(let index=0;index<6;index++) {
       p=add(p,group,'of-g'+(index+1),{row:1,slot:index*2});

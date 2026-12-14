@@ -1,10 +1,10 @@
 {
  "version": {
   "build": "20261214-1730",
-  "commit": "af991dd",
+  "commit": "35b0a46",
   "branch": "main",
   "dirty": false,
-  "date": "2026-12-14T17:42:22.758Z",
+  "date": "2026-12-14T17:46:21.330Z",
   "catalogVersion": "v1 · 2026-12-10 · 4138 артикулов",
   "catalogHash": "52a0b970ba92",
   "manualVersion": 8,
@@ -30,7 +30,7 @@
   {
    "path": "catalog/index.html",
    "bytes": 3278,
-   "sha256": "8eb99854b72a"
+   "sha256": "89ea28c5783a"
   },
   {
    "path": "catpanel.js",
@@ -55,32 +55,32 @@
   {
    "path": "demo/apartment/index.html",
    "bytes": 3278,
-   "sha256": "8eb99854b72a"
+   "sha256": "89ea28c5783a"
   },
   {
    "path": "demo/house/index.html",
    "bytes": 3278,
-   "sha256": "8eb99854b72a"
+   "sha256": "89ea28c5783a"
   },
   {
    "path": "demo/index.html",
    "bytes": 3278,
-   "sha256": "8eb99854b72a"
+   "sha256": "89ea28c5783a"
   },
   {
    "path": "demo/multi/index.html",
    "bytes": 3278,
-   "sha256": "8eb99854b72a"
+   "sha256": "89ea28c5783a"
   },
   {
    "path": "demo/office/index.html",
    "bytes": 3278,
-   "sha256": "8eb99854b72a"
+   "sha256": "89ea28c5783a"
   },
   {
    "path": "demo/workshop/index.html",
    "bytes": 3278,
-   "sha256": "8eb99854b72a"
+   "sha256": "89ea28c5783a"
   },
   {
    "path": "designer.css",
@@ -95,7 +95,7 @@
   {
    "path": "docs/index.html",
    "bytes": 3278,
-   "sha256": "8eb99854b72a"
+   "sha256": "89ea28c5783a"
   },
   {
    "path": "ductroute.js",
@@ -145,7 +145,7 @@
   {
    "path": "index.html",
    "bytes": 3263,
-   "sha256": "111e5807ef16"
+   "sha256": "d210ea138327"
   },
   {
    "path": "inlet.js",
@@ -165,7 +165,7 @@
   {
    "path": "local/index.html",
    "bytes": 3278,
-   "sha256": "8eb99854b72a"
+   "sha256": "89ea28c5783a"
   },
   {
    "path": "manual/data.js",
@@ -254,8 +254,8 @@
   },
   {
    "path": "model.js",
-   "bytes": 100975,
-   "sha256": "c5760c8af390"
+   "bytes": 101164,
+   "sha256": "dec4e31c2cd1"
   },
   {
    "path": "mountview.js",
@@ -280,7 +280,7 @@
   {
    "path": "pricing/index.html",
    "bytes": 3278,
-   "sha256": "8eb99854b72a"
+   "sha256": "89ea28c5783a"
   },
   {
    "path": "projectdocs.js",
