@@ -1,12 +1,12 @@
 {
- "build": "20261214-1900",
- "commit": "96f2134",
+ "build": "20261214-2230",
+ "commit": "b2a2f1b",
  "branch": "main",
  "dirty": false,
- "date": "2026-12-14T18:37:40.139Z",
+ "date": "2026-12-14T21:09:29.020Z",
  "catalogVersion": "v1 · 2026-12-10 · 4138 артикулов",
  "catalogHash": "52a0b970ba92",
- "manualVersion": 9,
- "manualHash": "c27676fcc412",
+ "manualVersion": 10,
+ "manualHash": "ebff9af57f2c",
  "node": "v26.12.1"
 }

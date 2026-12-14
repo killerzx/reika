@@ -213,6 +213,78 @@ const StudioExports = (() => {
     return rows;
   }
 
+  // Ведомость наконечников: каждая точка подключения учитывается один раз.
+  function lugSchedule(p) {
+    const N = networkModule();
+    const entries = [];
+    const label = (board, deviceId) => {
+      const device = (board.devices || []).find(item => item.id === deviceId);
+      return device ? device.tag : 'Аппарат не найден';
+    };
+    for (const board of M.allBoards(p)) {
+      for (const link of board.links || []) {
+        const section = link.section ?? null;
+        for (const [side, end] of [['A', link.a], ['B', link.b]]) {
+          entries.push({board:board.designation || board.title, wire:link.tag, end:side,
+            lug:link.lug || 'none', section, point:label(board, end.device) + ' · ' + end.pin});
+        }
+      }
+      for (const inlet of board.inlets || (board.inlet ? [board.inlet] : [])) {
+        for (const connection of inlet.connections || []) {
+          const core = M.inletCores(board, inlet).find(item => item.name === connection.core);
+          entries.push({board:board.designation || board.title, wire:'Ввод ' + inlet.title + ' · ' + connection.core,
+            end:'A', lug:connection.lug || 'none', section:core ? core.section : inlet.cable.section,
+            point:label(board, connection.device) + ' · ' + connection.pin});
+        }
+      }
+    }
+    if (N) for (const row of N.linkCoreRows(p)) {
+      if (row.core === '—') continue;
+      entries.push({board:row.from.split(' · ')[0] || '', wire:row.tag + ' · ' + row.core,
+        end:'A', lug:row.lugFrom || 'none', section:row.section, point:row.from});
+      entries.push({board:row.to.split(' · ')[0] || '', wire:row.tag + ' · ' + row.core,
+        end:'B', lug:row.lugTo || 'none', section:row.section, point:row.to});
+    }
+    const rows = [['Категория','Наименование','Ед.','Количество','Где применено','Примечание']];
+    const groups = new Map();
+    for (const entry of entries) {
+      if (!entry.lug || entry.lug === 'none') continue;
+      const name = M.connections.LUGS[entry.lug] || entry.lug;
+      const key = name + ' · ' + (entry.section === null || entry.section === undefined ? 'сечение не задано' : entry.section + ' мм²');
+      const group = groups.get(key) || {name, section:entry.section, count:0, places:[]};
+      group.count++;
+      group.places.push(entry.board + ' · ' + entry.wire + ' · ' + entry.end);
+      groups.set(key, group);
+    }
+    for (const group of groups.values()) {
+      rows.push(['Наконечники', group.name + ' · ' +
+        (group.section === null || group.section === undefined ? 'сечение не задано' : group.section + ' мм²'),
+        'шт.', group.count, group.places.slice(0, 6).join('; ') + (group.places.length > 6 ? '; …' : ''),
+        group.section === null ? 'Сечение не задано: подбор не выполнен.' : 'По одной штуке на конец проводника.']);
+    }
+    const bare = entries.filter(entry => !entry.lug || entry.lug === 'none').length;
+    if (bare) rows.push(['Без наконечника', 'Проводники без наконечника', 'шт.', bare, '',
+      'Наконечник не задан в модели.']);
+    return rows;
+  }
+
+  // Точка разделения PEN: только явно заданная пользователем.
+  function penSplitRows(p) {
+    const N = networkModule();
+    const split = p.penSplit;
+    if (!split) return [['Точка разделения PEN не задана'],
+      ['Автоматически разделение не создаётся. Укажите точку в проекте при системе TN-C-S.']];
+    const at = N.endpointLabel ? N.endpointLabel(p, {board:split.at.boardId, device:split.at.deviceId, pin:split.at.pin}) : '';
+    const point = ref => ref ? N.endpointLabel(p, {board:ref.boardId || split.at.boardId,
+      device:ref.deviceId, pin:ref.pin}) : 'Не задана';
+    return [['Параметр','Значение'],
+      ['Точка разделения', at], ['Шина N после разделения', point(split.nBar)],
+      ['Шина PE', point(split.peBar)], ['Входящий PEN', split.linkId || 'Не указана связь'],
+      ['Исполнитель', split.declaredBy || 'Не указан'], ['Нормативный источник', split.source || 'Не указан'],
+      ['Дата проверки', split.checkedAt || 'Не указана'],
+      ['Диагностика', N.penSplitIssues(p).map(item => item.code + ': ' + item.text).join(' ') || 'Ошибок нет.']];
+  }
+
   // Маркировка обоих концов. Ручное обозначение сохраняется, повтор виден статусом.
   function markingRows(p) {
     const rows = [['Щит','Провод','Начало','Конец','Источник маркировки','Повтор']];
@@ -268,6 +340,8 @@ const StudioExports = (() => {
             section:core.section, count:0, known:0, unknown:0};
           entry.count++; entry.unknown++;
           wires.set(key, entry);
+          const connection = (inlet.connections || []).find(item => item.core === core.name);
+          if (connection) addFerrule(connection.lug, core.section);
         }
       }
     }
@@ -488,11 +562,14 @@ const StudioExports = (() => {
             row.lugTo ? (M.connections.LUGS[row.lugTo] || row.lugTo) : 'Нет данных',
             row.fromStatus || 'Нет данных', row.toStatus || 'Нет данных', row.text])]
           : [['Нет данных о жилах']]},
-      {name:'Шины N и PE', widths:[12,10,16,8,8,8,10,40,14,12,46,22,50],
-        rows:N ? [['Щит','Шина','Артикул','Полюс','Контакт','Занято','Допустимо','Диапазоны сечения','Момент','Зачистка','Источник','Статус','Текст'],
+      {name:'Шины N и PE', widths:[12,10,16,8,8,8,10,16,26,40,14,12,46,22,50],
+        rows:N ? [['Щит','Шина','Артикул','Полюс','Контакт','Занято','Допустимо','Секция','Группа','Связи секций','Диапазоны сечения','Момент','Зачистка','Источник','Статус','Текст'],
           ...N.busRows(p).map(row => [row.board, row.tag, row.sku, row.pole, row.pin, row.used, row.limit,
-            row.sectionRules, row.torque, row.strip, row.source, row.status, row.text])]
+            row.section, row.group, (row.linked || []).join('; '), row.sectionRules, row.torque, row.strip, row.source,
+            row.status, row.text])]
           : [['Нет данных о шинах']]},
+      {name:'Наконечники', widths:[20,56,8,12,64,46], rows:lugSchedule(p)},
+      {name:'Разделение PEN', widths:[40,86], rows:penSplitRows(p)},
       {name:'Материалы', widths:[24,56,8,18,46], rows:materialRows(p,routes)},
       {name:'Маркировка проводников', widths:[16,14,18,18,20,10], rows:markingRows(p)},
     ];
@@ -1059,10 +1136,20 @@ const StudioExports = (() => {
           ['Правило системы', network.systemInfo(p)?.rule || 'Нет данных'],
           ['Нормативный источник', network.systemInfo(p)?.source || 'Нет данных'],
           ['Топологическая связь PE', network.peGraph(p).connected ? 'Связана в модели' : 'Не подтверждена'],
+          ['Источник защитной цепи', network.protectiveSource(p).confirmed
+            ? 'Подтверждён: ' + network.protectiveSource(p).point.pin
+            : 'Не подтверждён исходными данными'],
+          ['Компонент PE', network.peGraph(p).components + ' · достижимо щитов ' + network.peGraph(p).reachable],
           ['Физическая непрерывность', 'Не проверена: требуется измерение прибора'],
           ...network.verdict(p).issues.filter(item => /^pe|earthing|n-pe/.test(item.code))
             .map(item => [item.code, item.text]),
         ] : [], 'Топология модели. Приборная проверка не выполнялась.', fonts),
+      ...reportPages(p,'НАКОНЕЧНИКИ',
+        [['Наименование',260],['Ед.',36],['Кол.',52],['Где применено',250]],
+        use(lugSchedule(p)).map(row => row.slice(1, 5)),
+        'Один конец проводника — один наконечник. Сечение не задано — подбор не выполнен.', fonts),
+      ...reportPages(p,'РАЗДЕЛЕНИЕ PEN',[['Параметр',140],['Значение',430]],
+        use(penSplitRows(p)), 'Разделение создаётся только пользователем. Автоматически не назначается.', fonts),
       ...reportPages(p,'МАТЕРИАЛЫ',
         [['Категория',120],['Наименование',280],['Ед.',36],['Кол-во',80],['Примечание',120]],
         use(materialRows(p, options.routes || [])), 'Длины — только по рассчитанным трассам. Отсутствующее значение не подставляется.', fonts),
@@ -1074,7 +1161,7 @@ const StudioExports = (() => {
 
   return {xlsx,dxf,pdf,
     internals:{writePdf,pdfPage,reportPages,wrap,parseFont,paper,status,drawingPage,panelDrawing,collisionStatus,drawingLabels,
-      mountingItems,mountingTable,statusText,wireSchedule,materialRows,markingRows}};
+      mountingItems,mountingTable,statusText,wireSchedule,lugSchedule,penSplitRows,materialRows,markingRows}};
 })();
 
 if (typeof module !== 'undefined') module.exports = StudioExports;

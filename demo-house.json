@@ -1517,5 +1517,23 @@
     "kVA": 400,
     "uk": 4
   },
-  "earthingSystem": "TN-C-S"
+  "earthingSystem": "TN-C-S",
+  "protectiveSource": {
+    "boardId": "board-1",
+    "deviceId": "hq-pe",
+    "pin": "P1",
+    "confirmed": true,
+    "source": "IEC 60364-1, 312.2.3 · проектное решение",
+    "checkedAt": "2026-12-14"
+  },
+  "sources": [
+    {
+      "id": "src-grid",
+      "title": "Ввод сетевой",
+      "boardId": "board-1",
+      "kind": "grid",
+      "verified": true,
+      "source": "Проектные исходные данные"
+    }
+  ]
 }

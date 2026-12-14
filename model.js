@@ -82,12 +82,17 @@ const H = typeof module === 'undefined' ? StudioHardware : require('./hardware.j
       }
       const terminals = terminalsOf(device, catalog.devices[part]);
       const mm = placementOf(device.mm);
+      const busSections = busSectionsOf(device, catalog.devices[part]);
+      const busTies = busTiesOf(device, catalog.devices[part], busSections);
       ids.add(id);
       tags.add(tag.trim());
       return {id,part,row,slot,tag:tag.trim(),label:label.trim(),
         ...(mm?{mm}:{}),
         ...(phase===undefined?{}:{phase}),
-        ...(terminals===undefined?{}:{terminals})};
+        ...(terminals===undefined?{}:{terminals}),
+        ...(busSections===undefined?{}:{busSections}),
+        ...(busTies===undefined?{}:{busTies}),
+        ...(device.enabled===false?{enabled:false}:{})};
     });
   }
 
@@ -103,6 +108,51 @@ const H = typeof module === 'undefined' ? StudioHardware : require('./hardware.j
     const rotation = [0,90,180,270].includes(raw.rotation) ? raw.rotation : 0;
     return {x:num(raw.x,0,5000,20), y:num(raw.y,0,5000,80),
       w:num(raw.w,5,3000,17.5), h:num(raw.h,5,3000,90), rotation};
+  }
+
+  // Секции шины задаются явно. Без поля все контакты остаются одной секцией.
+  function busSectionsOf(device, part) {
+    const raw = device.busSections;
+    if (raw === undefined) return undefined;
+    if (!Array.isArray(raw) || !raw.length || raw.length > 16) throw Error('Секции шины: от 1 до 16.');
+    const pins = new Set(part.pins || []);
+    const seen = new Set();
+    return raw.map((section, index) => {
+      if (!section || typeof section !== 'object') throw Error('Некорректная секция шины.');
+      const id = text(section.id, 16) ? section.id.trim() : 'S' + (index + 1);
+      if (seen.has(id)) throw Error('Повторный ID секции шины ' + id + '.');
+      seen.add(id);
+      if (!Array.isArray(section.pins) || !section.pins.length) throw Error('В секции ' + id + ' нет контактов.');
+      const list = section.pins.map(pin => {
+        if (!pins.has(pin)) throw Error('Контакт ' + pin + ' не найден на шине.');
+        return pin;
+      });
+      return {id, ...(text(section.title, 40) ? {title:section.title.trim()} : {}), pins:list};
+    });
+  }
+
+  // Явные связи секций: перемычка или штатная шина. Автоматически не создаются.
+  function busTiesOf(device, part, sections) {
+    const raw = device.busTies;
+    if (raw === undefined) return undefined;
+    if (!Array.isArray(raw) || raw.length > 16) throw Error('Связи секций шины: не более 16.');
+    const list = sections || [{id:'S1', pins:part.pins || []}];
+    const point = (ref, key) => {
+      if (!ref || typeof ref !== 'object') throw Error('Связь секций: укажите секцию и контакт ' + key + '.');
+      const section = list.find(item => item.id === ref.section);
+      if (!section) throw Error('Связь секций: секция ' + ref.section + ' не найдена.');
+      if (!section.pins.includes(ref.pin)) throw Error('Связь секций: контакт ' + ref.pin + ' не входит в ' + ref.section + '.');
+      return {section:ref.section, pin:ref.pin};
+    };
+    return raw.map((tie, index) => {
+      if (!tie || typeof tie !== 'object') throw Error('Некорректная связь секций.');
+      const id = text(tie.id, 16) ? tie.id.trim() : 'T' + (index + 1);
+      return {id, from:point(tie.from, 'from'), to:point(tie.to, 'to'),
+        ...(tie.kind === 'busbar' ? {kind:'busbar'} : {}),
+        ...(text(tie.sku, 40) ? {sku:tie.sku.trim()} : {}),
+        ...(text(tie.source, 300) ? {source:tie.source.trim()} : {}),
+        ...(tie.confirmed === true ? {confirmed:true} : {})};
+    });
   }
 
   // Паспортная карта заполняется проектировщиком по документу производителя.
@@ -569,8 +619,72 @@ const H = typeof module === 'undefined' ? StudioHardware : require('./hardware.j
     const layout = projectLayoutOf(input.layout, [active, ...boards]);
     const source = sourceOf(input.source);
     const earthingSystem = earthingSystemOf(input.earthingSystem);
+    const allBoards = [active, ...boards];
+    const protectiveSource = protectiveSourceOf(input.protectiveSource, allBoards);
+    const penSplit = penSplitOf(input.penSplit, allBoards, boardLinks);
+    const sources = sourcesOf(input.sources, allBoards);
     return {...active, boards, boardLinks, activeBoard:active.id, ...(layout === undefined ? {} : {layout}),
-      ...(source === undefined ? {} : {source}), ...(earthingSystem === undefined ? {} : {earthingSystem})};
+      ...(source === undefined ? {} : {source}), ...(earthingSystem === undefined ? {} : {earthingSystem}),
+      ...(protectiveSource === undefined ? {} : {protectiveSource}),
+      ...(penSplit === undefined ? {} : {penSplit}),
+      ...(sources === undefined ? {} : {sources})};
+  }
+
+  // Точка на аппарате: щит, аппарат и контакт. Проверяется при загрузке файла.
+  function pointRefOf(raw, label, boardsAllowed) {
+    if (!raw || typeof raw !== 'object') throw Error(label + ': укажите щит, аппарат и контакт.');
+    const board = boardsAllowed.find(item => item.id === raw.boardId || item.id === raw.board);
+    if (!board) throw Error(label + ': щит не найден.');
+    const device = board.devices.find(item => item.id === raw.deviceId || item.id === raw.device);
+    if (!device) throw Error(label + ': аппарат не найден в щите.');
+    if (!text(raw.pin, 20)) throw Error(label + ': укажите контакт.');
+    return {boardId:board.id, deviceId:device.id, pin:raw.pin.trim()};
+  }
+
+  function protectiveSourceOf(raw, boards) {
+    if (raw === undefined) return undefined;
+    if (!raw || typeof raw !== 'object') throw Error('Источник защитной цепи: некорректные данные.');
+    const point = pointRefOf(raw, 'Источник защитной цепи', boards);
+    return {...point,
+      ...(raw.confirmed === true ? {confirmed:true} : {}),
+      ...(text(raw.source, 400) ? {source:raw.source.trim()} : {}),
+      ...(text(raw.checkedAt, 20) ? {checkedAt:raw.checkedAt.trim()} : {})};
+  }
+
+  function penSplitOf(raw, boards, links) {
+    if (raw === undefined) return undefined;
+    if (!raw || typeof raw !== 'object') throw Error('Точка разделения PEN: некорректные данные.');
+    const at = pointRefOf(raw.at, 'Точка разделения PEN', boards);
+    const optional = key => raw[key] === undefined ? undefined :
+      pointRefOf(raw[key], 'Точка разделения PEN · ' + key, boards);
+    const linkId = text(raw.linkId, 80) ? raw.linkId.trim() : undefined;
+    if (linkId && !links.some(link => link.id === linkId)) throw Error('Точка разделения PEN: межщитовая связь не найдена.');
+    return {id:text(raw.id, 40) ? raw.id.trim() : 'pen-split', at,
+      ...(linkId ? {linkId} : {}),
+      ...(optional('nBar') ? {nBar:optional('nBar')} : {}),
+      ...(optional('peBar') ? {peBar:optional('peBar')} : {}),
+      ...(text(raw.declaredBy, 80) ? {declaredBy:raw.declaredBy.trim()} : {}),
+      ...(text(raw.source, 400) ? {source:raw.source.trim()} : {}),
+      ...(text(raw.checkedAt, 20) ? {checkedAt:raw.checkedAt.trim()} : {})};
+  }
+
+  function sourcesOf(raw, boards) {
+    if (raw === undefined) return undefined;
+    if (!Array.isArray(raw) || raw.length > 8) throw Error('Источники питания: не более восьми.');
+    const ids = new Set();
+    return raw.map((item, index) => {
+      if (!item || typeof item !== 'object') throw Error('Некорректный источник питания.');
+      const id = text(item.id, 40) ? item.id.trim() : 'src-' + (index + 1);
+      if (ids.has(id)) throw Error('Повторный ID источника питания.');
+      ids.add(id);
+      const board = item.boardId === undefined ? null : boards.find(entry => entry.id === item.boardId);
+      if (item.boardId !== undefined && !board) throw Error('Щит источника питания не найден.');
+      return {id, title:text(item.title, 80) ? item.title.trim() : id,
+        ...(board ? {boardId:board.id} : {}),
+        ...(['grid','generator','ups','transformer'].includes(item.kind) ? {kind:item.kind} : {}),
+        ...(item.verified === true ? {verified:true} : {}),
+        ...(text(item.source, 400) ? {source:item.source.trim()} : {})};
+    });
   }
 
   function allBoards(p) {
@@ -590,6 +704,9 @@ const H = typeof module === 'undefined' ? StudioHardware : require('./hardware.j
     return validate({...target, boards:[...rest, stripBoard(p)], boardLinks:p.boardLinks || [],
       ...(p.earthingSystem === undefined ? {} : {earthingSystem:p.earthingSystem}),
       ...(p.source === undefined ? {} : {source:p.source}),
+      ...(p.protectiveSource === undefined ? {} : {protectiveSource:p.protectiveSource}),
+      ...(p.penSplit === undefined ? {} : {penSplit:p.penSplit}),
+      ...(p.sources === undefined ? {} : {sources:p.sources}),
       ...(p.layout === undefined ? {} : {layout:p.layout})});
   }
 
@@ -642,7 +759,13 @@ const H = typeof module === 'undefined' ? StudioHardware : require('./hardware.j
     if (id === p.id) {
       if (!list.length) throw Error('Нельзя удалить последний щит проекта.');
       const next = list[0];
-      return validate({...next, boards:list.slice(1), boardLinks:p.boardLinks || []});
+      return validate({...next, boards:list.slice(1), boardLinks:p.boardLinks || [],
+        ...(p.earthingSystem === undefined ? {} : {earthingSystem:p.earthingSystem}),
+        ...(p.source === undefined ? {} : {source:p.source}),
+        ...(p.protectiveSource === undefined ? {} : {protectiveSource:p.protectiveSource}),
+        ...(p.penSplit === undefined ? {} : {penSplit:p.penSplit}),
+        ...(p.sources === undefined ? {} : {sources:p.sources}),
+        ...(p.layout === undefined ? {} : {layout:p.layout})});
     }
     return validate({...p, boards:list, boardLinks:p.boardLinks || []});
   }
@@ -1461,7 +1584,13 @@ const H = typeof module === 'undefined' ? StudioHardware : require('./hardware.j
     ]});
     // Пример исходных данных для расчёта КЗ: трансформатор 400 кВ·А, uk = 4 %.
     // Это демонстрационные значения, пользователь заменяет их своими.
-    return validate({...p, earthingSystem:'TN-C-S', source:{mode:'transformer', kVA:400, uk:4}});
+    // Источник защитной цепи подтверждён проектным решением по IEC 60364-1.
+    // Без такого подтверждения программа не считает клеммник PE источником.
+    return validate({...p, earthingSystem:'TN-C-S', source:{mode:'transformer', kVA:400, uk:4},
+      protectiveSource:{boardId:'board-1',deviceId:'hq-pe',pin:'P1',confirmed:true,
+        source:'IEC 60364-1, 312.2.3 · проектное решение',checkedAt:'2026-12-14'},
+      sources:[{id:'src-grid',title:'Ввод сетевой',boardId:'board-1',kind:'grid',verified:true,
+        source:'Проектные исходные данные'}]});
   }
 
   function demos() {

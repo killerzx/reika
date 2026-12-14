@@ -1281,6 +1281,142 @@ const StudioDesigner = (() => {
     }
     if (!issues.length) list.append(h('li','','Ошибок защитной цепи не найдено.'));
     checkCard.append(list); body.append(checkCard);
+
+    // Источник защитной цепи: без подтверждения он не считается доказанным.
+    const sourceCard = h('div','ep-card-panel');
+    sourceCard.append(h('h3','','Источник защитной цепи'));
+    const source = N.protectiveSource(project);
+    sourceCard.append(h('p','ep-note', source.valid
+      ? (source.confirmed ? 'Подтверждён: ' : 'Не подтверждён: ') + source.message
+      : source.message));
+    if (source.valid && !source.confirmed) {
+      const grid = h('div','ep-field-grid');
+      const docInput = h('input');
+      docInput.placeholder = 'Ссылка на документ или нормативный пункт';
+      docInput.value = source.source || '';
+      const byInput = h('input');
+      byInput.placeholder = 'Кто подтвердил';
+      const confirm = h('button','button','Подтвердить источник');
+      confirm.type = 'button';
+      confirm.onclick = () => {
+        if (!docInput.value.trim() || !byInput.value.trim()) {
+          alert('Укажите документ и исполнителя.'); return;
+        }
+        state.api.commit(pr => ({...pr, protectiveSource:{...pr.protectiveSource || {}, boardId:source.board.id,
+          deviceId:source.device.id, pin:source.point.pin, confirmed:true,
+          source:docInput.value.trim(), checkedAt:new Date().toISOString().slice(0, 10)}}),
+          'Источник защитной цепи подтверждён: ' + source.board.designation + ' · ' + source.device.tag + '.');
+      };
+      grid.append(docInput, byInput, confirm);
+      sourceCard.append(grid);
+    } else if (source.valid) {
+      sourceCard.append(h('p','ep-note','Документ: ' + (source.source || 'Не указан') +
+        (source.checkedAt ? ' · ' + source.checkedAt : '') + '. Физическая непрерывность проверяется прибором.'));
+    }
+    body.append(sourceCard);
+
+    // Секции шин N и PE: каждая секция — отдельная группа контактов.
+    const busRows = N.busRows(project);
+    if (busRows.length) {
+      const busCard = h('div','ep-card-panel');
+      busCard.append(h('h3','','Секции шин N и PE'));
+      const busTable = h('table','ep-table');
+      const busHead = h('tr');
+      for (const title of ['Щит','Шина','Полюс','Контакт','Секция','Группа','Связи секций','Занято']) busHead.append(h('th','',title));
+      const busBody = h('tbody');
+      for (const item of busRows) {
+        const tr = h('tr');
+        tr.append(h('td','',item.board), h('td','',item.tag), h('td','',item.pole), h('td','',item.pin),
+          h('td','',item.section + (item.sectionTitle ? ' · ' + item.sectionTitle : '')),
+          h('td','',item.group), h('td','',(item.linked || []).join('; ') || 'Нет'),
+          h('td','',String(item.used) + ' / ' + item.limit));
+        busBody.append(tr);
+      }
+      busTable.append(h('thead'), busBody); busTable.querySelector('thead').append(busHead);
+      busCard.append(busTable, h('p','ep-note','Секции не считаются соединёнными без явной перемычки. Независимые группы УЗО не объединяются.'));
+      body.append(busCard);
+    }
+
+    // Точка разделения PEN: создаётся только по действию пользователя.
+    const penCard = h('div','ep-card-panel');
+    penCard.append(h('h3','','Разделение PEN'));
+    const split = project.penSplit;
+    if (split) {
+      const at = N.endpointLabel(project, {board:split.at.boardId, device:split.at.deviceId, pin:split.at.pin});
+      const point = ref => ref ? N.endpointLabel(project, {board:ref.boardId, device:ref.deviceId, pin:ref.pin}) : 'Не задана';
+      penCard.append(h('p','', 'Точка разделения: ' + at), h('p','', 'Шина N: ' + point(split.nBar)),
+        h('p','', 'Шина PE: ' + point(split.peBar)),
+        h('p','ep-note','Исполнитель: ' + (split.declaredBy || 'Не указан') + '. Источник: ' + (split.source || 'Не указан') +
+          '. Автоматически точка не создавалась.'));
+      const remove = h('button','button danger','Удалить точку разделения');
+      remove.type = 'button';
+      remove.onclick = () => state.api.commit(pr => { const {penSplit, ...rest} = pr; return rest; },
+        'Точка разделения PEN удалена. Топология жил не изменена.');
+      penCard.append(remove);
+    } else {
+      const candidates = [];
+      for (const board of M.allBoards(project)) {
+        for (const inlet of board.inlets || (board.inlet ? [board.inlet] : [])) {
+          for (const connection of inlet.connections || []) {
+            if (connection.core !== 'PEN') continue;
+            const device = board.devices.find(item => item.id === connection.device);
+            if (!device || N.poleOf(device.part) !== 'PE') continue;
+            candidates.push({inlet, board, device, pin:connection.pin, link:null});
+          }
+        }
+      }
+      for (const link of project.boardLinks || []) {
+        for (const core of link.cores || []) {
+          if (core.name !== 'PEN') continue;
+          const to = core.to || link.to;
+          const board = M.allBoards(project).find(item => item.id === to.board);
+          const device = board?.devices.find(item => item.id === to.device);
+          if (!board || !device) continue;
+          const pole = N.poleOf(device.part);
+          if (pole !== 'PE' && pole !== 'PEN') continue;
+          candidates.push({link, core, board, device, pin:to.pin});
+        }
+      }
+      if (project.earthingSystem !== 'TN-C-S') {
+        penCard.append(h('p','ep-note','Разделение PEN применимо в системе TN-C-S. Автоматически не создаётся.'));
+      } else if (!candidates.length) {
+        penCard.append(h('p','ep-note','Нет жилы PEN, которая заканчивается на клеммнике PE. Добавьте жилу и контакт.'));
+      } else {
+        const pick = h('select');
+        candidates.forEach((candidate, index) => {
+          const source = candidate.link ? 'Кабель ' + candidate.link.tag : 'Ввод ' + candidate.inlet.title;
+          const option = h('option','',source + ' · PEN → ' + candidate.board.designation + ' · ' + candidate.device.tag);
+          option.value = String(index); pick.append(option);
+        });
+        const nSelect = h('select');
+        for (const board of M.allBoards(project)) {
+          for (const device of board.devices) {
+            if ((M.catalog.devices[device.part] || {}).kind !== 'busbar' || N.poleOf(device.part) !== 'N') continue;
+            const option = h('option','',board.designation + ' · ' + device.tag);
+            option.value = board.id + '|' + device.id + '|' + (((M.catalog.devices[device.part] || {}).pins || [])[0] || 'P1');
+            nSelect.append(option);
+          }
+        }
+        const byInput = h('input'); byInput.placeholder = 'Кто выполнил разделение';
+        const docInput = h('input'); docInput.placeholder = 'Нормативный источник или ссылка';
+        const create = h('button','button','Создать точку разделения');
+        create.type = 'button';
+        create.onclick = () => {
+          const candidate = candidates[Number(pick.value) || 0];
+          const [boardId, deviceId, pin] = nSelect.value.split('|');
+          if (!boardId || !candidate) { alert('Выберите кабель PEN и шину N.'); return; }
+          state.api.commit(pr => ({...pr, penSplit:{id:'pen-' + Date.now().toString(36),
+            ...(candidate.link ? {linkId:candidate.link.id} : {}),
+            at:{boardId:candidate.board.id, deviceId:candidate.device.id, pin:candidate.pin},
+            nBar:{boardId, deviceId, pin}, declaredBy:byInput.value.trim() || 'Не указан',
+            source:docInput.value.trim() || 'Не указан', checkedAt:new Date().toISOString().slice(0, 10)}}),
+            'Точка разделения PEN создана вручную.');
+        };
+        penCard.append(h('p','ep-note','Создание точки — ручное действие. Проверьте, что N и PE после разделения не объединяются.'),
+          pick, nSelect, byInput, docInput, create);
+      }
+    }
+    body.append(penCard);
   }
 
   function showTab(key) {
