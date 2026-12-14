@@ -427,6 +427,9 @@ const StudioCatalog = (() => {
     ['conductor.rigid','сечение жёсткого проводника'],
     ['conductor.flexible','сечение гибкого проводника'],
     ['conductor.ferrule','сечение проводника с наконечником'],
+    ['conductor.ferruleDouble','сечение двух проводников с двойным наконечником'],
+    ['conductor.twinRigid','сечение двух жёстких проводников без наконечника'],
+    ['conductor.twinFlexible','сечение двух гибких проводников без наконечника'],
     ['conductor.perTerminal','проводников в клемме'],
     ['torque','момент затяжки'], ['stripLength','длина зачистки'],
     ['terminalType','тип клеммы'], ['busbar','соединительная шина'],
@@ -443,7 +446,8 @@ const StudioCatalog = (() => {
       doc:'https://www.se.com/hk/en/product/A9F74116/miniature-circuit-breaker-mcb-acti9-ic60n-1p-16a-c-curve-6000a-iec-en-608981-10ka-iec-en-609472',
       date:'2026-12-13', dims:{width:18, height:85, depth:78.5},
       torque:2, stripLength:14,
-      conductor:{material:'copper', rigid:[1,25], flexible:[1,16], ferrule:[1,16], perTerminal:1},
+      conductor:{material:'copper', rigid:[1,25], flexible:[1,16], ferrule:[1,16],
+        ferruleDouble:null, twin:null, perTerminal:1},
       terminalType:'винтовая, один проводник сверху или снизу', busbar:true,
       temperatures:{operation:'-35…70 °C', storage:'-40…85 °C'}, losses:null,
       breaking:{icn:{value:6, unit:'кА', voltage:'230 В AC', standard:'IEC/EN 60898-1'},
@@ -485,7 +489,9 @@ const StudioCatalog = (() => {
     const conductor = passport.conductor ? passport.conductor : null;
     devices[key] = {...spec, ...clean,
       ...(conductor ? {terminalSections:{rigid:conductor.rigid, flexible:conductor.flexible,
-        ferrule:conductor.ferrule}, terminalMaterial:conductor.material,
+        ferrule:conductor.ferrule, ferruleDouble:conductor.ferruleDouble ?? null,
+        ...(conductor.twin ? {twin:{rigid:conductor.twin.rigid,
+          flexible:conductor.twin.flexible}} : {})}, terminalMaterial:conductor.material,
         conductorsPerTerminal:conductor.perTerminal} : {}),
       passportSource:doc, passportDate:date,
       ...(standard ? {standard} : {})};
@@ -504,22 +510,72 @@ const StudioCatalog = (() => {
 
   // Групповой паспорт: применяется только к явно перечисленным артикулам, когда
   // документ производителя даёт одно значение для всей перечисленной группы.
-  // Для ABB это таблица «S200 / S200M»: клемма twin 35/25 мм², момент 2,8 Н·м,
-  // габарит полюса 88 × 69 × 17,5 мм. Артикулы других модификаций не попадают.
-  const s200 = {
-    id:'ABB S200', brand:'ABB', normative:true,
-    doc:'https://library.e.abb.com/public/b86147b1f6d44f0d892a8b3811d3456b/Busbar-------S200------------.pdf',
-    date:'2026-12-13',
-    // 2CDS25xxxx — S200 6 кА, B и C, 1–4 полюса. S200M (2CDS21xx) и S200P сюда не входят.
+  // Для ABB это таблица серии S200 (6 кА): клемма twin, момент 2,8 Н·м,
+  // габарит полюса 88 × 69 × 17,5 мм. Другие модификации сюда не попадают.
+  // Номинальный ток и число полюсов закодированы в артикуле 2CDS25<полюса>001R0<ток><кривая>:
+  // 4 — кривая C, 5 — кривая B. Это подтверждается таблицей заказа ABB.
+  // Номинал берём из карточки: в номере заказа 80 и 100 A закодированы как 08 и 82,
+  // поэтому последние цифры номера не годятся как прямой номинал.
+  const s200Rating = spec => Number((String(spec.rating || '').match(/(\d+)\s*$/) || [])[1]);
+  const s200Poles = spec => Number((String(spec.rating || '').match(/(\d)\s*P/) || [])[1]) ||
+    Number(String(spec.sku || '').slice(6, 7));
+  const s200Base = {
+    brand:'ABB', normative:true,
+    date:'2026-12-14',
+    // 2CDS25xxxx — S200 6 кА, B и C, 1–4 полюса. S200M (2CDS27xx), S200P (2CDS28xx)
+    // и SH200 (2CDS21xx) сюда не входят: у них другие документы и другие значения.
     applies:spec => /^2CDS25\d001R0\d{2}[45]$/.test(String(spec.sku || '')),
-    note:'Таблица серии S200 / S200M. Нижний предел 0,75 мм² — из общего описания клеммы.',
+  };
+  const s200 = {
+    ...s200Base, id:'ABB S200',
+    doc:'https://library.e.abb.com/public/52804c8f7bf942108577337bfccc06b8/2CDC002180D0203%20%281%29.pdf',
+    doc2:'https://library.e.abb.com/public/5eecb35a6e9c483281234e43541d3ae4/9AKK108468A3912_en_9AKK108468A3912_B01_E_B01%20Electrical%20installation%20solutions%20for%20buildings%20part%20B01%20MCBs%20_EN_%20%28PDF%29.pdf',
+    // Подгруппа 6–63 A. У 80 и 100 A другая клеммная система — отдельный паспорт.
+    applies:spec => s200Base.applies(spec) && s200Rating(spec) <= 63,
+    note:'Таблица S200 6 кА (2CDC002180D0203) и таблица клемм (9AKK108468A3912, с. 142). ' +
+      'Длина зачистки в документах расходится (10–12 и 12,5 мм), поэтому не заполнена.',
     fields:{
       dims:{height:88, depth:69}, torque:2.8,
-      conductor:{material:'copper', rigid:[0.75,35], flexible:[0.75,25], ferrule:null, perTerminal:null},
-      terminalType:'цилиндрическая двойная (twin), винт', busbar:true,
-      breaking:{icn:{value:6, unit:'кА', voltage:'230/400 В AC', standard:'IEC/EN 60898-1'}, icu:null, ics:null},
+      conductor:{material:'copper', rigid:[0.75,35], flexible:[0.75,25], ferrule:null,
+        ferruleDouble:[0.75,10], twin:{rigid:[0.75,10], flexible:[0.75,10]}, perTerminal:2},
+      terminalType:'цилиндрическая двойная (twin), винт; шина 10 мм²', busbar:true,
+      temperatures:{operation:'−25…+55 °C', storage:'−40…+70 °C'},
       standard:'IEC/EN 60898-1, IEC/EN 60947-2',
     },
+    // Потери на полюс по таблице ABB, кривые B и C. Icu и Ics — по таблице серии.
+    ratingFields:spec => {
+      const amps = s200Rating(spec);
+      const perPole = {6:2.0, 10:2.1, 16:2.5, 20:2.5, 25:3.2, 32:3.7, 40:4.8, 50:3.25, 63:4.8}[amps];
+      const voltage = s200Poles(spec) === 1 ? '230/400 В AC' : '400 В AC';
+      return {
+        ...(perPole ? {losses:perPole, lossesNote:'на полюс, при номинальном токе'} : {}),
+        breaking:{icn:{value:6, unit:'кА', voltage, standard:'IEC/EN 60898-1'},
+          icu:{value:10, unit:'кА', voltage:s200Poles(spec) === 1 ? '230 В AC' : '440 В AC',
+            standard:'IEC/EN 60947-2'},
+          ics:{value:7.5, unit:'кА', voltage, standard:'IEC/EN 60898-1'}},
+      };
+    },
+  };
+  // S200 80 A и 100 A: отдельный документ ABB. Другая клемма: 50 мм², 3,0 Н·м,
+  // шина 16 мм². Минимум сечения в документе не указан, поэтому диапазон не
+  // заполняется: проверка коммутации даёт «недостаточно данных».
+  const s200Large = {
+    ...s200Base, id:'ABB S200 80–100 A',
+    doc:'https://library.e.abb.com/public/be9c52cb77f84c9887a76ccfbe4327dc/Brochure%20S-200%20-%2080A-100A.pdf',
+    applies:spec => s200Base.applies(spec) && s200Rating(spec) >= 80,
+    note:'Брошюра S200 80–100 A (9AKK108467A1836): 50 мм², 3,0 Н·м, шина 16 мм², ' +
+      'габарит 88,8 × 69 × 17,5 мм. Минимум сечения и зачистка не указаны.',
+    fields:{
+      dims:{height:88.8, depth:69}, torque:3,
+      conductor:null, terminalType:'винтовая, до 50 мм²; шина 16 мм²', busbar:true,
+      temperatures:{operation:'−25…+55 °C', storage:'−40…+70 °C'},
+      breaking:{icn:{value:6, unit:'кА', voltage:'230/400 В AC', standard:'IEC/EN 60898-1'},
+        icu:{value:6, unit:'кА', voltage:'230/400 В AC', standard:'IEC/EN 60947-2'},
+        ics:{value:6, unit:'кА', voltage:'230/400 В AC', standard:'IEC/EN 60898-1'}},
+      standard:'IEC/EN 60898-1, IEC/EN 60947-2',
+    },
+    ratingFields:spec => ({losses:s200Rating(spec) === 100 ? 9.8 : 8.1,
+      lossesNote:'на полюс, при номинальном токе'}),
   };
   // iC60N: каталог Acti9 даёт две строки по номиналу, одинаковые для 1P–4P и кривых B, C, D.
   // До 25 A — 2 Н·м и 1–25/1–16 мм²; от 32 A — 3,5 Н·м и 1–35/1–25 мм².
@@ -593,7 +649,7 @@ const StudioCatalog = (() => {
     },
   };
   const groupPassports = Object.freeze([
-    s200, iem,
+    s200, s200Large, iem,
     ic60('Acti9 iC60N до 25 A', 25, 2, [1, 25], [1, 16]),
     ic60('Acti9 iC60N 32–63 A', 63, 3.5, [1, 35], [1, 25]),
     dekraft, iek,
@@ -605,9 +661,13 @@ const StudioCatalog = (() => {
     const group = groupPassports.find(item => item.brand === spec.brand && item.applies(spec));
     if (!group) continue;
     const conductor = group.fields.conductor || {};
-    devices[key] = {...group.fields, ...spec,
+    const exact = group.ratingFields ? group.ratingFields(spec) : {};
+    devices[key] = {...group.fields, ...exact, ...spec,
       terminalSections:spec.terminalSections || (conductor.rigid || conductor.flexible
-        ? {rigid:conductor.rigid, flexible:conductor.flexible, ferrule:conductor.ferrule} : undefined),
+        ? {rigid:conductor.rigid, flexible:conductor.flexible, ferrule:conductor.ferrule,
+          ferruleDouble:conductor.ferruleDouble ?? null,
+          ...(conductor.twin ? {twin:{rigid:conductor.twin.rigid,
+            flexible:conductor.twin.flexible}} : {})} : undefined),
       terminalMaterial:spec.terminalMaterial ?? conductor.material,
       conductorsPerTerminal:spec.conductorsPerTerminal ?? conductor.perTerminal,
       passportSource:spec.passportSource || group.doc,
@@ -639,7 +699,7 @@ const StudioCatalog = (() => {
     return {
       icn, icu:broken?.icu?.value ?? spec.icu ?? null, ics:broken?.ics?.value ?? spec.ics ?? null,
       i2t:spec.i2t ?? null,
-      losses:spec.losses ?? null, dims,
+      losses:spec.losses ?? null, lossesNote:spec.lossesNote ?? null, dims,
       // Ширина в модулях — посадочное место, не паспортный габарит.
       passportWidth:spec.passportSource ? (spec.dims?.width ?? (Number(spec.widthMm) || null)) : null,
       terminalSection:spec.terminalSection ?? spec.terminalSections?.rigid?.[1] ?? null,
@@ -668,7 +728,11 @@ const StudioCatalog = (() => {
       losses:data.losses, breaking:data.breaking,
       conductor:{material:data.terminalMaterial, rigid:data.terminalSections?.rigid || null,
         flexible:data.terminalSections?.flexible || null,
-        ferrule:data.terminalSections?.ferrule || null, perTerminal:data.conductorsPerTerminal}};
+        ferrule:data.terminalSections?.ferrule || null,
+        ferruleDouble:data.terminalSections?.ferruleDouble || null,
+        twinRigid:data.terminalSections?.twin?.rigid || null,
+        twinFlexible:data.terminalSections?.twin?.flexible || null,
+        perTerminal:data.conductorsPerTerminal}};
   }
 
   function fieldState(part, path) {

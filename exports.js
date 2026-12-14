@@ -228,7 +228,9 @@ const StudioExports = (() => {
     const range = list => Array.isArray(list) && list.length === 2
       ? String(list[0]).replace('.', ',') + '–' + String(list[1]).replace('.', ',') : 'Нет данных';
     const mountingData = [['Аппарат','Артикул','Момент, Н·м','Длина зачистки, мм',
-      'Жёсткий, мм²','Гибкий, мм²','С наконечником, мм²','Тип клеммы','Шина',
+      'Жёсткий, мм²','Гибкий, мм²','С наконечником, мм²','Два с двойным НШВИ, мм²',
+      'Два без наконечника, жёсткий, мм²','Два без наконечника, гибкий, мм²',
+      'Проводников в клемме','Тепловые потери, Вт','Тип клеммы','Шина',
       'Неподтверждённые характеристики','Источник документа','Дата проверки'],
       ...M.allBoards(p).flatMap(board=>board.devices.map(device=>{
         const spec = M.catalog.devices[device.part] || {};
@@ -244,7 +246,11 @@ const StudioExports = (() => {
           data.torque ? data.torque : 'Нет данных',
           data.stripLength ? data.stripLength : 'Нет данных',
           range(data.terminalSections?.rigid), range(data.terminalSections?.flexible),
-          range(data.terminalSections?.ferrule), data.terminalType || 'Нет данных',
+          range(data.terminalSections?.ferrule), range(data.terminalSections?.ferruleDouble),
+          range(data.terminalSections?.twin?.rigid), range(data.terminalSections?.twin?.flexible),
+          data.conductorsPerTerminal ?? 'Нет данных',
+          data.losses ? data.losses + (data.lossesNote ? ' (' + data.lossesNote + ')' : '') : 'Нет данных',
+          data.terminalType || 'Нет данных',
           data.busbar === true ? 'допустима' : data.busbar === false ? 'нет' : 'Нет данных',
           gaps.length ? gaps.join(', ') : 'нет',
           data.provenance?.source || '—', data.provenance?.date || 'Нет данных'];
@@ -262,7 +268,7 @@ const StudioExports = (() => {
       {name:'Комплект схем', widths:[40,80], rows:schemeList(p)},
       {name:'Межщитовые линии', widths:[14,30,30,8,22,10,10,10,10,16], rows:boardLinkTable(p)},
       {name:'Монтажные изделия', widths:[12,30,26,40,22,20,10,24,34,50], rows:mountingTable(p)},
-      {name:'Монтажные данные', widths:[22,16,14,18,18,16,18,34,12,40,46,14], rows:mountingData},
+      {name:'Монтажные данные', widths:[22,16,14,18,18,16,18,20,24,24,16,26,34,12,40,46,14], rows:mountingData},
     ];
   }
 
@@ -695,7 +701,9 @@ const StudioExports = (() => {
     const issues = checks.filter(item => item.status !== 'ok' && item.status !== 'na');
     if (!issues.length) return 'Совместимость подтверждена: ' + checks.length + ' концов проводников';
     return issues.map(item => item.link + ' · ' + item.tag + (item.sku ? ' (' + item.sku + ')' : '') +
-      ' · ' + item.pin + ': ' + (item.status === 'mismatch' ? 'Несовместимо' : 'Недостаточно данных') +
+      ' · ' + item.pin + ' · ' + (item.formLabel || 'проводник') +
+      (item.wire ? ', ' + item.wire : '') + ': ' +
+      (item.status === 'mismatch' ? 'Несовместимо' : 'Недостаточно данных') +
       (item.text ? ' — ' + item.text : '')).join('; ');
   }
 

@@ -1192,9 +1192,24 @@ const RailEditor = (() => {
         conductor.add(new Option('Гибкая','flexible'));
         conductor.value=link.conductor||'';
         conductor.onchange=()=>commit(p=>M.editLink(p,link.id,{conductor:conductor.value||undefined}));
+        const material=html('select');
+        material.setAttribute('aria-label','Материал жилы '+link.tag);
+        material.add(new Option('Медь','copper'));material.add(new Option('Алюминий','aluminium'));
+        material.value=link.material||'copper';
+        material.onchange=()=>commit(p=>M.editLink(p,link.id,{material:material.value}));
+        const lug=html('select');
+        lug.setAttribute('aria-label','Наконечник '+link.tag);
+        for(const [key,label] of Object.entries(M.wireLugs)) lug.add(new Option(label,key));
+        lug.value=link.lug||'none';
+        lug.onchange=()=>commit(p=>M.editLink(p,link.id,{lug:lug.value}));
+        const cores=html('select');
+        cores.setAttribute('aria-label','Проводников в клемме '+link.tag);
+        for(let count=1;count<=5;count++) cores.add(new Option(count+' в клемме',String(count)));
+        cores.value=String(link.cores||1);
+        cores.onchange=()=>commit(p=>M.editLink(p,link.id,{cores:Number(cores.value)}));
         row.append(input,html('span',describeEndpoint(link.a)+' ↔ '+describeEndpoint(link.b)+
           (route.crosses.length?' · пересечение корпусов: '+route.crosses.join(', '):'')+
-          (route.collides.length?' · наложение трасс: '+route.collides.join(', '):'')),phase,color,conductor,section,manual,reset,del);
+          (route.collides.length?' · наложение трасс: '+route.collides.join(', '):'')),phase,color,conductor,material,lug,cores,section,manual,reset,del);
         return row;
       }));
       if(!p.links.length) q('links').append(html('p','Соединений пока нет.','fine'));

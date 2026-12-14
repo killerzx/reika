@@ -669,11 +669,13 @@ const StudioMountView = (() => {
             <dt>Icu / Ics</dt><dd>${data.icu ? data.icu + ' кА' : 'Нет данных'} / ${data.ics ? data.ics + ' кА' : 'Нет данных'}</dd>
             <dt>I²t</dt><dd>${data.i2t ?? 'Нет данных'}</dd>
             <dt>Габариты</dt><dd>${data.dims.height && data.dims.depth ? data.dims.width + '×' + data.dims.height + '×' + data.dims.depth + ' мм' : (data.dims.width ? data.dims.width + ' мм по модулям; высота и глубина — нет данных' : 'Нет данных')}</dd>
-            <dt>Потери</dt><dd>${data.losses ? data.losses + ' Вт' : 'Нет данных'}</dd>
+            <dt>Потери</dt><dd>${data.losses ? data.losses + ' Вт' + (data.lossesNote ? ' (' + escape(data.lossesNote) + ')' : '') : 'Нет данных'}</dd>
             <dt>Клеммы</dt><dd>${data.terminalSection ? data.terminalSection + ' мм²' : 'Нет данных'}</dd>
             <dt>Жёсткий проводник</dt><dd>${sectionsOf(data.terminalSections?.rigid)}</dd>
             <dt>Гибкий проводник</dt><dd>${sectionsOf(data.terminalSections?.flexible)}</dd>
-            <dt>С наконечником</dt><dd>${sectionsOf(data.terminalSections?.ferrule)}</dd>
+            <dt>С наконечником НШВИ</dt><dd>${sectionsOf(data.terminalSections?.ferrule)}</dd>
+            <dt>Два с двойным НШВИ</dt><dd>${sectionsOf(data.terminalSections?.ferruleDouble)}</dd>
+            <dt>Два без наконечника</dt><dd>${sectionsOf(data.terminalSections?.twin?.rigid)}</dd>
             <dt>Проводников в клемме</dt><dd>${data.conductorsPerTerminal ?? 'Нет данных'}</dd>
             <dt>Момент</dt><dd>${data.torque ? data.torque + ' Н·м' : 'Нет данных'}</dd>
             <dt>Длина зачистки</dt><dd>${data.stripLength ? data.stripLength + ' мм' : 'Нет данных'}</dd>
@@ -757,6 +759,13 @@ const StudioMountView = (() => {
             <label>Тип жилы<select name="conductor"><option value="">Не указан</option>
               <option value="rigid"${link.conductor === 'rigid' ? ' selected' : ''}>Жёсткая</option>
               <option value="flexible"${link.conductor === 'flexible' ? ' selected' : ''}>Гибкая</option></select></label>
+            <div class="pair"><label>Материал жилы<select name="material">
+              <option value="copper"${link.material !== 'aluminium' ? ' selected' : ''}>Медь</option>
+              <option value="aluminium"${link.material === 'aluminium' ? ' selected' : ''}>Алюминий</option></select></label>
+              <label>Наконечник<select name="lug">${Object.entries(M.wireLugs).map(([key, title]) =>
+                `<option value="${key}"${(link.lug || 'none') === key ? ' selected' : ''}>${escape(title)}</option>`).join('')}</select></label></div>
+            <label>Проводников в клемме<select name="cores">${[1,2,3,4,5].map(count =>
+              `<option value="${count}"${(link.cores || 1) === count ? ' selected' : ''}>${count}</option>`).join('')}</select></label>
             ${wireCheckBlock(project, link)}
             <button>Применить</button></form>
           <p class="fine">Трасса: ${length ? length.routeMm + ' мм + запас ' + length.marginPercent + ' % + '
@@ -775,6 +784,8 @@ const StudioMountView = (() => {
               mark:form.mark.value.trim() || undefined,
               section:form.section.value === '' ? undefined : Number(form.section.value),
               conductor:form.conductor.value || undefined,
+              material:form.material.value, lug:form.lug.value,
+              cores:Number(form.cores.value),
               color:form.color.value, phase:form.phase.value || undefined}), 'Провод обновлён.');
           } catch (error) { fail(error); }
         };

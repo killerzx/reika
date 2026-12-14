@@ -22,7 +22,8 @@ const H = typeof module === 'undefined' ? StudioHardware : require('./hardware.j
   const coreColors = Object.freeze({L:'#8a5a3b',L1:'#8a5a3b',L2:'#232323',L3:'#6e6e6e',N:'#2879cd',PE:'#2f8f3d',PEN:'#2f8f3d'});
   const coreNames = Object.freeze({L:'L',L1:'L1',L2:'L2',L3:'L3',N:'N',PE:'PE',PEN:'PEN'});
   const wireMaterials = Object.freeze({copper:'Медь', aluminium:'Алюминий'});
-  const wireLugs = Object.freeze({none:'Без наконечника', tulip:'Ножевой', tube:'Трубчатый', ring:'Кольцевой', fork:'Вилка'});
+  const wireLugs = Object.freeze({none:'Без наконечника', tulip:'Ножевой', tube:'НШВИ (трубчатый)',
+    dual:'Двойной НШВИ на два проводника', ring:'Кольцевой', fork:'Вилка'});
   const layingMethods = Object.freeze({conduit:'Труба', duct:'Кабельный канал', tray:'Лоток', wall:'Открыто по стене', ground:'В земле'});
   const calcModes = Object.freeze({auto:'Автоматический', manual:'Ручной'});
   const cableMarks = Object.freeze(['ВВГнг(А)-LS','ВВГнг(А)-FRLS','ВВГнг(А)-LSLTx','NYM','ПВС']);
