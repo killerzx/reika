@@ -511,7 +511,7 @@ const StudioCatalog = (() => {
     doc:'https://library.e.abb.com/public/b86147b1f6d44f0d892a8b3811d3456b/Busbar-------S200------------.pdf',
     date:'2026-12-13',
     // 2CDS25xxxx — S200 6 кА, B и C, 1–4 полюса. S200M (2CDS21xx) и S200P сюда не входят.
-    applies:sku => /^2CDS25\d001R0\d{2}[45]$/.test(sku),
+    applies:spec => /^2CDS25\d001R0\d{2}[45]$/.test(String(spec.sku || '')),
     note:'Таблица серии S200 / S200M. Нижний предел 0,75 мм² — из общего описания клеммы.',
     fields:{
       dims:{height:88, depth:69}, torque:2.8,
@@ -521,17 +521,99 @@ const StudioCatalog = (() => {
       standard:'IEC/EN 60898-1, IEC/EN 60947-2',
     },
   };
-  const groupPassports = Object.freeze([s200]);
+  // iC60N: каталог Acti9 даёт две строки по номиналу, одинаковые для 1P–4P и кривых B, C, D.
+  // До 25 A — 2 Н·м и 1–25/1–16 мм²; от 32 A — 3,5 Н·м и 1–35/1–25 мм².
+  // Габарит корпуса 85 × 78,5 мм одинаков; ширина считается по полюсам.
+  const ic60 = (id, max, torque, rigid, flexible) => ({
+    id, brand:'Schneider Electric', normative:true,
+    doc:'https://download.se.com/files?p_Doc_Ref=Acti9_F7_Cat_sep518&p_enDocType=Catalog',
+    date:'2026-12-13',
+    // Артикулы iC60N: A9F73xx (B), A9F74xx (C), A9F75xx (D), 1–4 полюса.
+    applies:spec => {
+      if (!/^A9F7[345]\d{2}\d$/.test(String(spec.sku || ''))) return false;
+      const amps = Number((String(spec.rating || '').match(/(\d+)\s*$/) || [])[1]);
+      return Number.isFinite(amps) && amps <= max;
+    },
+    note:'Каталог Acti9, таблица присоединения iC60N. Строка «0,5–25 A» / «32–63 A».',
+    fields:{
+      dims:{height:85, depth:78.5}, torque, stripLength:14,
+      conductor:{material:'copper', rigid, flexible, ferrule:flexible, perTerminal:null},
+      terminalType:'винтовая, один проводник сверху или снизу', busbar:true,
+      temperatures:{operation:'-35…70 °C', storage:'-40…85 °C'},
+      breaking:{icn:{value:6, unit:'кА', voltage:'230/400 В AC', standard:'IEC/EN 60898-1'},
+        icu:{value:10, unit:'кА', voltage:'220…240 В AC', standard:'IEC/EN 60947-2'}, ics:null},
+      standard:'IEC/EN 60898-1, IEC/EN 60947-2',
+    },
+  });
+  // DEKraft ВА-101: руководство по эксплуатации (АО «Систэм Электрик») даёт
+  // одно значение для всех артикулов серии: 1–25 мм², 2,5 Н·м, Icn 4500 A.
+  const dekraft = {
+    id:'DEKraft ВА-101', brand:'DEKraft', normative:true,
+    doc:'https://baucenter.ru/upload/iblock/02b/83zlcusb0sga9ivfzzdzuobxga2q37cj/Tekhnicheskoe-opisanie-Vyklyuchatel-avtomaticheskiy-DEKraft-VA_101.pdf',
+    date:'2026-12-13',
+    // Руководство перечисляет артикулы 11001DEK–11288DEK серии ВА-101.
+    applies:spec => spec.kind === 'breaker' && /^11(\d{3})DEK$/.test(String(spec.sku || '')) &&
+      Number(String(spec.sku).slice(2, 5)) >= 1 && Number(String(spec.sku).slice(2, 5)) <= 288,
+    note:'Руководство ВА-101: сечение 1–25 мм², момент 2,5 Н·м, Icn 4500 A.',
+    fields:{
+      torque:2.5, conductor:{material:'copper', rigid:[1, 25], flexible:null, ferrule:null, perTerminal:null},
+      terminalType:'винтовая', busbar:true, temperatures:{operation:'-40…60 °C'},
+      breaking:{icn:{value:4.5, unit:'кА', voltage:'230/400 В AC', standard:'ГОСТ IEC 60898-1'}, icu:null, ics:null},
+      standard:'ГОСТ IEC 60898-1',
+    },
+  };
+  // IEK KARAT ВА47-29: паспорт MVA20.001.1.С — 14 мм зачистки, 2 Н·м, 1–25 мм².
+  const iek = {
+    id:'IEK KARAT ВА47-29', brand:'IEK', normative:true,
+    doc:'https://cdn-01.iek.ru/media/original/efc38a282dae17a052bef22372c1088b5209305d6de96883d0c8e79b60f78a9c.pdf',
+    date:'2026-12-13',
+    applies:spec => spec.kind === 'breaker' && /^MVA20-\d-\d{3}-[BCD]$/.test(String(spec.sku || '')),
+    note:'Паспорт ВА47-29: 1–25 мм², 2 Н·м, зачистка 14 мм, шины PIN и FORK.',
+    fields:{
+      torque:2, stripLength:14,
+      conductor:{material:'copper', rigid:[1, 25], flexible:null, ferrule:null, perTerminal:null},
+      terminalType:'винтовая', busbar:true,
+      breaking:{icn:{value:4.5, unit:'кА', voltage:'230/400 В AC', standard:'IEC/EN 60898-1'}, icu:null, ics:null},
+      standard:'ГОСТ IEC 60898-1, EN 60898-1',
+    },
+  };
+  // iEM 3xxx: руководство DOCA0005 (iEM3100 / iEM3200 / iEM3300) даёт для силовых
+  // клемм одно значение: провод 16 мм², зачистка 11 мм, момент 1,8 Н·м.
+  // Минимум сечения не указан, поэтому диапазоны не заполняются.
+  const iem = {
+    id:'Acti9 iEM 3xxx', brand:'Schneider Electric', normative:true,
+    doc:'https://www.productinfo.schneider-electric.com/iem3100_iem3200_iem3300/iem3100_iem3200_iem3300-series_user-manual/iEM3100_iEM3200_iEM3300%20series_User%20Manual/English/DOCA0005EN-15.pdf',
+    date:'2026-12-13',
+    applies:spec => spec.kind === 'meter' && /^A9MEM3\d{3}$/.test(String(spec.sku || '')),
+    note:'Руководство iEM3xxx: силовые клеммы 16 мм², 11 мм, 1,8 Н·м.',
+    fields:{
+      torque:1.8, stripLength:11,
+      conductor:{material:'copper', rigid:null, flexible:null, ferrule:null, perTerminal:null},
+      terminalType:'винтовая', standard:'IEC 62053-21',
+    },
+  };
+  const groupPassports = Object.freeze([
+    s200, iem,
+    ic60('Acti9 iC60N до 25 A', 25, 2, [1, 25], [1, 16]),
+    ic60('Acti9 iC60N 32–63 A', 63, 3.5, [1, 35], [1, 25]),
+    dekraft, iek,
+  ]);
+  // Групповой паспорт дополняет карточку. Уже подтверждённое поле артикула
+  // сильнее: карточка (`spec`) перекрывает значения группы.
   for (const [key, spec] of Object.entries(devices)) {
-    if (!spec.sku || spec.passportSource) continue;
-    const group = groupPassports.find(item => item.brand === spec.brand && item.applies(String(spec.sku)));
+    if (!spec.sku) continue;
+    const group = groupPassports.find(item => item.brand === spec.brand && item.applies(spec));
     if (!group) continue;
-    const {conductor} = group.fields;
-    devices[key] = {...spec, ...group.fields,
-      terminalSections:{rigid:conductor.rigid, flexible:conductor.flexible, ferrule:conductor.ferrule},
-      terminalMaterial:conductor.material, conductorsPerTerminal:conductor.perTerminal,
-      passportSource:group.doc, passportDate:group.date, passportGroup:group.id,
-      passportNote:group.note};
+    const conductor = group.fields.conductor || {};
+    devices[key] = {...group.fields, ...spec,
+      terminalSections:spec.terminalSections || (conductor.rigid || conductor.flexible
+        ? {rigid:conductor.rigid, flexible:conductor.flexible, ferrule:conductor.ferrule} : undefined),
+      terminalMaterial:spec.terminalMaterial ?? conductor.material,
+      conductorsPerTerminal:spec.conductorsPerTerminal ?? conductor.perTerminal,
+      passportSource:spec.passportSource || group.doc,
+      passportDate:spec.passportDate || group.date,
+      passportGroup:spec.passportGroup || group.id,
+      passportNote:spec.passportNote || group.note};
   }
 
   // Инженерные поля: только то, что есть в документе производителя.

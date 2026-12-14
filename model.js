@@ -153,7 +153,7 @@ const H = typeof module === 'undefined' ? StudioHardware : require('./hardware.j
       pairs.add(pair);
       ids.add(link.id);
       tags.add(link.tag.trim());
-      const {color,via,section,phase,mark,material,cores,length,lug,laying,calcMode,locked,route,routeLocked,sectionLocked}=link;
+      const {color,via,section,phase,mark,material,cores,length,lug,laying,calcMode,locked,route,routeLocked,sectionLocked,conductor}=link;
       const physical = route === undefined ? undefined : (()=>{
         if (!Array.isArray(route) || route.length > 64) throw Error('Трасса проводника: до 64 точек.');
         return route.map(point=>{
@@ -172,6 +172,7 @@ const H = typeof module === 'undefined' ? StudioHardware : require('./hardware.j
       if(cores!==undefined&&(!Number.isInteger(cores)||cores<1||cores>5)) throw Error('Число жил провода: от 1 до 5.');
       if(length!==undefined&&(!Number.isFinite(length)||length<0.01||length>500)) throw Error('Длина проводника: от 0,01 до 500 м.');
       if(lug!==undefined&&!own(wireLugs,lug)) throw Error('Неизвестный тип наконечника.');
+      if(conductor!==undefined&&!Object.hasOwn({rigid:1,flexible:1},conductor)) throw Error('Тип жилы: жёсткая или гибкая.');
       if(laying!==undefined&&!own(layingMethods,laying)) throw Error('Неизвестный способ прокладки.');
       if(calcMode!==undefined&&!own(calcModes,calcMode)) throw Error('Режим расчёта сечения: автоматический или ручной.');
       if(locked!==undefined&&typeof locked!=='boolean') throw Error('Признак блокировки проводника указан неверно.');
@@ -181,6 +182,7 @@ const H = typeof module === 'undefined' ? StudioHardware : require('./hardware.j
         ...(phase===undefined?{}:{phase}),...(mark===undefined?{}:{mark:mark.trim()}),
         ...(material===undefined?{}:{material}),...(cores===undefined?{}:{cores}),
         ...(length===undefined?{}:{length}),...(lug===undefined?{}:{lug}),...(laying===undefined?{}:{laying}),
+        ...(conductor===undefined?{}:{conductor}),
         ...(calcMode===undefined?{}:{calcMode}),...(locked===undefined?{}:{locked}),
         ...(physical===undefined?{}:{route:physical}),
         ...(routeLocked===true?{routeLocked:true}:{}),
@@ -841,6 +843,8 @@ const H = typeof module === 'undefined' ? StudioHardware : require('./hardware.j
   function connectionChecks(p) {
     return CN.checkProject(p, catalog);
   }
+  // Готовность к монтажу: паспортные поля и оба конца каждого проводника.
+  // Несовместимость или недостаточно данных хотя бы на одной клемме блокируют готовность.
   function mountReadiness(p) {
     const missing = [];
     for (const board of allBoards(p)) {
@@ -853,13 +857,15 @@ const H = typeof module === 'undefined' ? StudioHardware : require('./hardware.j
         missing.push({board:board.designation, tag:device.tag, sku:spec.sku || '', missing:gaps});
       }
     }
-    return {ready:missing.length === 0, missing};
+    const terminals = CN.issuesOf(connectionChecks(p));
+    return {ready:missing.length === 0 && terminals.length === 0, missing, terminals};
   }
 
   function readyForInstall(p) {
     const faults = protectiveFaults(p);
     const passport = mountReadiness(p);
-    return {ready:faults.length === 0 && passport.ready, faults, missing:passport.missing};
+    return {ready:faults.length === 0 && passport.ready, faults,
+      missing:passport.missing, terminals:passport.terminals || []};
   }
 
   const gapText = item => item.tag + (item.sku ? ' (' + item.sku + ')' : '') + ': ' + item.missing.join(', ');
@@ -868,9 +874,16 @@ const H = typeof module === 'undefined' ? StudioHardware : require('./hardware.j
     const faults = protectiveFaults(p);
     const base = 'Эскизная документация. Не для монтажа. Номиналы, клеммы и электрическая пригодность проекта требуют проверки.';
     const passport = mountReadiness(p);
-    const gaps = passport.ready ? '' : ' Не готова к монтажу: у ' + passport.missing.length +
+    const gapsText = passport.missing.length ? ' Не готова к монтажу: у ' + passport.missing.length +
       ' аппаратов нет паспортных полей для монтажа — ' + passport.missing.slice(0, 4).map(gapText).join('; ') +
-      (passport.missing.length > 4 ? '; и ещё ' + (passport.missing.length - 4) : '') + '.';
+      (passport.missing.length > 4 ? '; и ещё ' + (passport.missing.length - 4) : '') + '.' : '';
+    const terminals = passport.terminals || [];
+    const terminalText = terminals.length ? ' Проверка клемм: не подтверждено ' + terminals.length +
+      ' концов проводников — ' + terminals.slice(0, 4).map(item =>
+        item.link + ' · ' + item.tag + ' · ' + item.pin + ': ' +
+        (item.status === 'mismatch' ? 'несовместимо' : 'недостаточно данных')).join('; ') +
+      (terminals.length > 4 ? '; и ещё ' + (terminals.length - 4) : '') + '.' : '';
+    const gaps = gapsText + terminalText;
     if (!faults.length) return base + gaps;
     return base + ' Ошибка: ' + (faults.some(item => item.core === 'PEN') ? 'PEN' : 'PE') +
       ' подключён к контактам аппарата — ' + faults.map(item =>

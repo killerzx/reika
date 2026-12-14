@@ -1078,8 +1078,9 @@ const StudioDesigner = (() => {
       devices:(project.devices || []).filter(item => item.id === selected.id)}) : [])
       .filter(item => item.tag === selected.tag);
     const checkText = [...new Set(checks.map(item =>
-      (item.status === 'mismatch' ? 'Несовместимо: ' : 'Нет данных: ') + item.text))];
-    row('Проверка клемм', checkText.length ? checkText.join(' ') : 'нет замечаний');
+      M.connections.textOf(item) + ' · ' + item.link + ' · ' + item.pin +
+      (item.text ? ': ' + item.text : '')))];
+    row('Проверка клемм', checkText.length ? checkText.join(' ') : 'Соединений нет: проверка клемм не выполнялась');
     row('Источник данных', status);
     const done = completeness(part);
     row('Полнота технических данных', done.have + ' из ' + done.all + ' · ' + done.percent + ' %');

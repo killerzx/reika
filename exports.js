@@ -157,14 +157,13 @@ const StudioExports = (() => {
     const readiness = M.mountReadiness ? M.mountReadiness(p) : {ready:false, missing:[]};
     const projectRows = [['Параметр','Значение'],
       ['Проект',p.title],['Статус',M.documentStatus ? M.documentStatus(p) : status],
-      ['Готовность к монтажу',readiness.ready?'Все паспортные поля для монтажа подтверждены'
-        :'Не готова: '+readiness.missing.length+' аппарат(ов) без паспортных полей'],
-      ['Нет данных для монтажа',readiness.ready?'нет':readiness.missing.map(item=>item.tag+
-        (item.sku?' ('+item.sku+')':'')+': '+item.missing.join(', ')).join('; ')],
-      ['Проверка клемм',(M.connectionChecks ? M.connectionChecks(p) : []).length
-        ? M.connectionChecks(p).map(item=>item.tag+(item.sku?' ('+item.sku+')':'')+
-          (item.status==='mismatch'?': несовместимо — ':': проверка невозможна — ')+item.text).join('; ')
-        : 'Замечаний нет'],
+      ['Готовность к монтажу',readiness.ready?'Все паспортные поля и клеммы проводников подтверждены'
+        :'Не готова: '+(readiness.missing.length?readiness.missing.length+' аппарат(ов) без паспортных полей':'')+
+          (readiness.missing.length&&readiness.terminals.length?'; ':'')+
+          (readiness.terminals.length?readiness.terminals.length+' концов проводников не подтверждены':'')],
+      ['Нет данных для монтажа',readiness.missing.length?readiness.missing.map(item=>item.tag+
+        (item.sku?' ('+item.sku+')':'')+': '+item.missing.join(', ')).join('; '):'нет'],
+      ['Проверка клемм',terminalCheckText(p)],
       ['Замечания по защитному проводнику',(M.protectiveFaults ? M.protectiveFaults(p) : []).map(f=>f.boardTitle+' · '+f.tag+' · '+f.pin+' ('+f.core+')').join('; ')||'нет'],
       ['Корпус',enclosure ? [enclosure.brand,enclosure.name,enclosure.sku].filter(Boolean).join(' · ') : 'Пользовательские рейки'],
       ['Источник данных корпуса',enclosure?.source||''],['Рейки, число мест',p.rows.join(' / ')],
@@ -688,6 +687,18 @@ const StudioExports = (() => {
     return pages;
   }
 
+  // Единый текст проверки клемм для проекта: оба конца, аппарат, контакт, причина.
+  // Отсутствие данных не считается успешной проверкой и не выдаётся за «нет замечаний».
+  function terminalCheckText(p) {
+    const checks = M.connectionChecks ? M.connectionChecks(p) : [];
+    if (!checks.length) return 'Соединений нет: проверка клемм не выполнялась';
+    const issues = checks.filter(item => item.status !== 'ok' && item.status !== 'na');
+    if (!issues.length) return 'Совместимость подтверждена: ' + checks.length + ' концов проводников';
+    return issues.map(item => item.link + ' · ' + item.tag + (item.sku ? ' (' + item.sku + ')' : '') +
+      ' · ' + item.pin + ': ' + (item.status === 'mismatch' ? 'Несовместимо' : 'Недостаточно данных') +
+      (item.text ? ' — ' + item.text : '')).join('; ');
+  }
+
   function terminalRows(p) {
     return p.devices.flatMap(device=>{
       const part=M.catalog.devices[device.part];
@@ -776,6 +787,9 @@ const StudioExports = (() => {
     const use = rows => rows.slice(1);
     return writePdf([
       drawingPage(p,options,fonts),
+      // Статус и проверки клемм — в PDF, а не только в XLSX.
+      ...reportPages(p,'СТАТУС И ПРОВЕРКИ',[['Параметр',150],['Значение',420]],
+        use(sheets[0].rows), 'Статус предварительный. Не для монтажа без инженерной экспертизы.', fonts),
       ...reportPages(p,'СПЕЦИФИКАЦИЯ',[['Маркировка',160],['Аппарат',227],['Производитель',145],['Артикул',131],['Мод.',48],['Кол.',51]],
         use(bom.rows).map(([tags,...row])=>[tags.length>175?tags.slice(0,172)+'…':tags,...row.slice(0,5)]),
         'Полные маркировки, источники и статус данных — в XLSX.',fonts),

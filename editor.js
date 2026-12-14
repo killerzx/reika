@@ -1185,9 +1185,16 @@ const RailEditor = (() => {
           if(!section.reportValidity())return;
           commit(p=>M.editLink(p,link.id,{section:section.value===''?undefined:section.valueAsNumber}));
         };
+        const conductor=html('select');
+        conductor.setAttribute('aria-label','Тип жилы '+link.tag);
+        conductor.add(new Option('Тип жилы —',''));
+        conductor.add(new Option('Жёсткая','rigid'));
+        conductor.add(new Option('Гибкая','flexible'));
+        conductor.value=link.conductor||'';
+        conductor.onchange=()=>commit(p=>M.editLink(p,link.id,{conductor:conductor.value||undefined}));
         row.append(input,html('span',describeEndpoint(link.a)+' ↔ '+describeEndpoint(link.b)+
           (route.crosses.length?' · пересечение корпусов: '+route.crosses.join(', '):'')+
-          (route.collides.length?' · наложение трасс: '+route.collides.join(', '):'')),phase,color,section,manual,reset,del);
+          (route.collides.length?' · наложение трасс: '+route.collides.join(', '):'')),phase,color,conductor,section,manual,reset,del);
         return row;
       }));
       if(!p.links.length) q('links').append(html('p','Соединений пока нет.','fine'));

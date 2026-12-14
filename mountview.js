@@ -49,6 +49,17 @@ const StudioMountView = (() => {
     if (!(data.losses > 0)) gaps.push('тепловые потери');
     return gaps;
   }
+  // Результат проверки обоих концов проводника по паспорту артикула.
+  function wireCheckBlock(project, link) {
+    const checks = (M.connectionChecks ? M.connectionChecks(project) : [])
+      .filter(item => item.linkId === link.id);
+    if (!checks.length) return '';
+    const rows = checks.map(item => '<p class="fine">' + escape((item.end === 'a' ? 'Сторона A' : 'Сторона B') +
+      ' · ' + item.tag + ' · ' + item.pin + ': ' + M.connections.textOf(item) +
+      (item.text ? ' — ' + item.text : '')) + '</p>').join('');
+    return '<h3>Проверка клемм</h3>' + rows;
+  }
+
   function unconfirmedBlock(data) {
     const gaps = unconfirmedOf(data);
     return '<h3>Неподтверждённые характеристики</h3><p class="fine">' +
@@ -670,6 +681,10 @@ const StudioMountView = (() => {
             <dt>Соединительная шина</dt><dd>${data.busbar === true ? 'допустима' : data.busbar === false ? 'не предусмотрена' : 'Нет данных'}</dd>
             <dt>Рабочая температура</dt><dd>${escape(data.temperatures?.operation || 'Нет данных')}</dd>
             <dt>Расчётные проверки</dt><dd>Совместимость клеммы проверяется отдельно от расчёта тока и потерь.</dd>
+            ${(M.connectionChecks ? M.connectionChecks(project) : [])
+              .filter(item => item.device === device.id && item.status !== 'ok' && item.status !== 'na')
+              .map(item => '<dt>Проверка клемм</dt><dd>' + escape(item.link + ' · ' + item.pin + ': ' +
+                M.connections.textOf(item) + (item.text ? ' — ' + item.text : '')) + '</dd>').join('')}
           </dl>
           ${unconfirmedBlock(data)}
           <h3>Клеммы, мм</h3>
@@ -739,6 +754,10 @@ const StudioMountView = (() => {
               `<option value="${key}"${link.color === key ? ' selected' : ''}>${key}</option>`).join('')}</select></label>
               <label>Фаза<select name="phase">${['','L','L1','L2','L3','N','PE'].map(value =>
                 `<option value="${value}"${(link.phase || '') === value ? ' selected' : ''}>${value || '—'}</option>`).join('')}</select></label></div>
+            <label>Тип жилы<select name="conductor"><option value="">Не указан</option>
+              <option value="rigid"${link.conductor === 'rigid' ? ' selected' : ''}>Жёсткая</option>
+              <option value="flexible"${link.conductor === 'flexible' ? ' selected' : ''}>Гибкая</option></select></label>
+            ${wireCheckBlock(project, link)}
             <button>Применить</button></form>
           <p class="fine">Трасса: ${length ? length.routeMm + ' мм + запас ' + length.marginPercent + ' % + '
             + length.reserveMm + ' мм = ' + length.totalM + ' м' : 'не построена'}. Заполнение каналов учтено.</p>
@@ -755,6 +774,7 @@ const StudioMountView = (() => {
             applyProject(M.editLink(project, link.id, {
               mark:form.mark.value.trim() || undefined,
               section:form.section.value === '' ? undefined : Number(form.section.value),
+              conductor:form.conductor.value || undefined,
               color:form.color.value, phase:form.phase.value || undefined}), 'Провод обновлён.');
           } catch (error) { fail(error); }
         };
