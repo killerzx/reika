@@ -1,14 +1,14 @@
 {
  "version": {
-  "build": "20261214-1600",
-  "commit": "d563eea",
+  "build": "20261214-1730",
+  "commit": "af991dd",
   "branch": "main",
   "dirty": false,
-  "date": "2026-12-14T13:03:14.077Z",
+  "date": "2026-12-14T17:42:22.758Z",
   "catalogVersion": "v1 · 2026-12-10 · 4138 артикулов",
   "catalogHash": "52a0b970ba92",
-  "manualVersion": 7,
-  "manualHash": "4e374b3ba0df",
+  "manualVersion": 8,
+  "manualHash": "2b06cd128396",
   "node": "v26.12.1"
  },
  "files": [
@@ -24,13 +24,13 @@
   },
   {
    "path": "catalog.js",
-   "bytes": 56188,
-   "sha256": "99b33c650fa6"
+   "bytes": 60120,
+   "sha256": "4f7afef241a6"
   },
   {
    "path": "catalog/index.html",
    "bytes": 3278,
-   "sha256": "cb22e4a71eb9"
+   "sha256": "8eb99854b72a"
   },
   {
    "path": "catpanel.js",
@@ -39,8 +39,8 @@
   },
   {
    "path": "connections.js",
-   "bytes": 14757,
-   "sha256": "31df2129c70d"
+   "bytes": 16175,
+   "sha256": "9f2b39d61ff5"
   },
   {
    "path": "data/se-catalog.js",
@@ -49,38 +49,38 @@
   },
   {
    "path": "demo-house.json",
-   "bytes": 27632,
-   "sha256": "e39a49697d43"
+   "bytes": 27622,
+   "sha256": "3bf54079c861"
   },
   {
    "path": "demo/apartment/index.html",
    "bytes": 3278,
-   "sha256": "cb22e4a71eb9"
+   "sha256": "8eb99854b72a"
   },
   {
    "path": "demo/house/index.html",
    "bytes": 3278,
-   "sha256": "cb22e4a71eb9"
+   "sha256": "8eb99854b72a"
   },
   {
    "path": "demo/index.html",
    "bytes": 3278,
-   "sha256": "cb22e4a71eb9"
+   "sha256": "8eb99854b72a"
   },
   {
    "path": "demo/multi/index.html",
    "bytes": 3278,
-   "sha256": "cb22e4a71eb9"
+   "sha256": "8eb99854b72a"
   },
   {
    "path": "demo/office/index.html",
    "bytes": 3278,
-   "sha256": "cb22e4a71eb9"
+   "sha256": "8eb99854b72a"
   },
   {
    "path": "demo/workshop/index.html",
    "bytes": 3278,
-   "sha256": "cb22e4a71eb9"
+   "sha256": "8eb99854b72a"
   },
   {
    "path": "designer.css",
@@ -95,7 +95,7 @@
   {
    "path": "docs/index.html",
    "bytes": 3278,
-   "sha256": "cb22e4a71eb9"
+   "sha256": "8eb99854b72a"
   },
   {
    "path": "ductroute.js",
@@ -114,8 +114,8 @@
   },
   {
    "path": "exports.js",
-   "bytes": 50136,
-   "sha256": "24df78b45166"
+   "bytes": 50382,
+   "sha256": "02f231e74b2b"
   },
   {
    "path": "feedback.js",
@@ -145,7 +145,7 @@
   {
    "path": "index.html",
    "bytes": 3263,
-   "sha256": "e12c0e845a89"
+   "sha256": "111e5807ef16"
   },
   {
    "path": "inlet.js",
@@ -165,17 +165,17 @@
   {
    "path": "local/index.html",
    "bytes": 3278,
-   "sha256": "cb22e4a71eb9"
+   "sha256": "8eb99854b72a"
   },
   {
    "path": "manual/data.js",
-   "bytes": 108499,
-   "sha256": "4e374b3ba0df"
+   "bytes": 110065,
+   "sha256": "2b06cd128396"
   },
   {
    "path": "manual/index.html",
    "bytes": 1746,
-   "sha256": "013b592b0c20"
+   "sha256": "453002bd36af"
   },
   {
    "path": "manual/manual.css",
@@ -189,8 +189,8 @@
   },
   {
    "path": "manual/reika-manual.pdf",
-   "bytes": 3454428,
-   "sha256": "b15ceb063c52"
+   "bytes": 3466282,
+   "sha256": "b3c372f4c4ed"
   },
   {
    "path": "manual/shots/catalog.png",
@@ -254,13 +254,13 @@
   },
   {
    "path": "model.js",
-   "bytes": 95771,
-   "sha256": "d35dadcf8c41"
+   "bytes": 100975,
+   "sha256": "c5760c8af390"
   },
   {
    "path": "mountview.js",
-   "bytes": 81619,
-   "sha256": "e56a9ab013eb"
+   "bytes": 81754,
+   "sha256": "e5558f5dd539"
   },
   {
    "path": "multi.js",
@@ -280,7 +280,7 @@
   {
    "path": "pricing/index.html",
    "bytes": 3278,
-   "sha256": "cb22e4a71eb9"
+   "sha256": "8eb99854b72a"
   },
   {
    "path": "projectdocs.js",

@@ -243,7 +243,7 @@ const StudioExports = (() => {
         if (!(data.stripLength > 0)) gaps.push('длина зачистки');
         if (!(data.losses > 0)) gaps.push('тепловые потери');
         return [board.designation + ' · ' + device.tag, spec.sku || '—',
-          data.torque ? data.torque : 'Нет данных',
+          data.torqueRange ? range(data.torqueRange) : data.torque ? data.torque : 'Нет данных',
           data.stripLength ? data.stripLength : 'Нет данных',
           range(data.terminalSections?.rigid), range(data.terminalSections?.flexible),
           range(data.terminalSections?.ferrule), range(data.terminalSections?.ferruleDouble),
@@ -701,10 +701,12 @@ const StudioExports = (() => {
     const issues = checks.filter(item => item.status !== 'ok' && item.status !== 'na');
     if (!issues.length) return 'Совместимость подтверждена: ' + checks.length + ' концов проводников';
     return issues.map(item => item.link + ' · ' + item.tag + (item.sku ? ' (' + item.sku + ')' : '') +
-      ' · ' + item.pin + ' · ' + (item.formLabel || 'проводник') +
-      (item.wire ? ', ' + item.wire : '') + ': ' +
+      ' · ' + item.pin + ' · ' + (item.purpose ? item.purpose + ' · ' : '') +
+      (item.formLabel || 'проводник') + (item.wire ? ', ' + item.wire : '') + ': ' +
       (item.status === 'mismatch' ? 'Несовместимо' : 'Недостаточно данных') +
-      (item.text ? ' — ' + item.text : '')).join('; ');
+      (item.text ? ' — ' + item.text : '') +
+      (item.range ? ' Допустимый диапазон: ' + item.range + '.' : '') +
+      (item.source ? ' Источник: ' + item.source : '')).join('; ');
   }
 
   function terminalRows(p) {

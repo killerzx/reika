@@ -728,6 +728,19 @@ const H = typeof module === 'undefined' ? StudioHardware : require('./hardware.j
         if (!own(wireColors, entry.color)) throw Error('Неизвестный цвет жилы ввода.');
         connection.color = entry.color;
       }
+      // Тип жилы ввода проверяется тем же механизмом, что и проводник связи.
+      if (entry.conductor !== undefined) {
+        if (!Object.hasOwn({rigid:1, flexible:1}, entry.conductor)) throw Error('Тип жилы ввода: жёсткая или гибкая.');
+        connection.conductor = entry.conductor;
+      }
+      if (entry.lug !== undefined) {
+        if (!own(wireLugs, entry.lug)) throw Error('Неизвестный тип наконечника жилы ввода.');
+        connection.lug = entry.lug;
+      }
+      if (entry.cores !== undefined) {
+        if (!Number.isInteger(entry.cores) || entry.cores < 1 || entry.cores > 5) throw Error('Проводников в клемме ввода: от 1 до 5.');
+        connection.cores = entry.cores;
+      }
       connections.push(connection);
     }
     const order = [...required];
@@ -839,10 +852,71 @@ const H = typeof module === 'undefined' ? StudioHardware : require('./hardware.j
     ['длина зачистки', data => data.stripLength > 0],
   ]);
 
-  // Проверка совместимости проводников с клеммами. Отдельная проверка:
-  // не заменяет расчёт тока, потерь и селективности.
+  // Одна запись результата проверки для любого вида подключения.
+  function checkEntry(kind, board, label, device, pin, wire, purpose) {
+    const data = catalog.engineeringOf(device.part);
+    const result = CN.check(data, wire);
+    const spec = catalog.devices[device.part] || {};
+    const section = Number(wire.section);
+    return {kind, link:label, linkId:label, end:kind, device:device.id, tag:device.tag,
+      part:device.part, board:board.designation || board.title || '', purpose:purpose || '',
+      sku:spec.sku || '', pin:pin || '', section:Number.isFinite(section) ? section : null,
+      conductor:wire.conductor || null, lug:wire.lug || null, conductors:wire.conductors || 1,
+      form:result.form, formLabel:CN.FORMS[result.form] || '', wire:CN.describe(wire),
+      range:CN.rangesText(data?.terminalSections || {}), source:data?.provenance?.source || '',
+      status:result.status, reasons:result.reasons, notes:result.notes,
+      text:result.reasons.concat(result.notes).join(' ')};
+  }
+
+  // Единая проверка всех фактических точек подключения: связи аппаратов,
+  // жилы физического ввода, межщитовые линии и отходящие кабели.
+  // Отдельная проверка не заменяет расчёт тока, потерь и селективности.
+  // Несовместимость или недостаток данных на любой точке блокируют готовность.
   function connectionChecks(p) {
-    return CN.checkProject(p, catalog);
+    const out = [];
+    for (const board of allBoards(p)) {
+      for (const item of CN.checkProject(board, catalog)) out.push({kind:'link', ...item});
+    }
+    for (const board of allBoards(p)) {
+      for (const inlet of board.inlets || (board.inlet ? [board.inlet] : [])) {
+        const cores = inletCores(board, inlet);
+        for (const connection of inlet.connections || []) {
+          const device = board.devices.find(item => item.id === connection.device);
+          if (!device) continue;
+          const core = cores.find(item => item.name === connection.core);
+          out.push(checkEntry('inlet', board,
+            'Ввод ' + (board.designation || board.title) + ' · ' + connection.core,
+            device, connection.pin,
+            {section:core ? core.section : inlet.cable.section,
+              material:connection.material || inlet.cable.material || 'copper',
+              lug:connection.lug, conductors:connection.cores || 1,
+              conductor:connection.conductor},
+            'Жила ввода ' + connection.core));
+        }
+      }
+      for (const line of board.lines || []) {
+        const device = board.devices.find(item => item.id === line.device);
+        if (!device) continue;
+        out.push(checkEntry('line', board, 'Линия ' + line.name, device, '',
+          {section:line.cable.section, material:line.cable.material,
+            conductor:line.conductor, lug:line.lug, conductors:1},
+          line.name));
+      }
+    }
+    // Межщитовое соединение: проверяются оба конца по паспорту своего аппарата.
+    for (const link of p.boardLinks || []) {
+      for (const [endpoint, other] of [[link.from, link.to], [link.to, link.from]]) {
+        const board = allBoards(p).find(item => item.id === endpoint.board);
+        if (!board) continue;
+        const device = board.devices.find(item => item.id === endpoint.device);
+        if (!device) continue;
+        const target = boardOf(p, other.board);
+        out.push(checkEntry('boardlink', board, 'Линия ' + link.tag, device, endpoint.pin,
+          {section:link.cable.section, material:link.cable.material, conductors:1},
+          'Межщитовая линия ' + link.tag + (target ? ' → ' + target.designation : '')));
+      }
+    }
+    return out;
   }
   // Готовность к монтажу: паспортные поля и оба конца каждого проводника.
   // Несовместимость или недостаточно данных хотя бы на одной клемме блокируют готовность.
@@ -879,9 +953,14 @@ const H = typeof module === 'undefined' ? StudioHardware : require('./hardware.j
       ' аппаратов нет паспортных полей для монтажа — ' + passport.missing.slice(0, 4).map(gapText).join('; ') +
       (passport.missing.length > 4 ? '; и ещё ' + (passport.missing.length - 4) : '') + '.' : '';
     const terminals = passport.terminals || [];
+    // Известная несовместимость идёт первой: её нельзя скрыть за недостатком данных.
+    const ordered = [...terminals].sort((a, b) =>
+      (a.status === 'mismatch' ? 0 : 1) - (b.status === 'mismatch' ? 0 : 1));
+    const mismatch = terminals.filter(item => item.status === 'mismatch').length;
     const terminalText = terminals.length ? ' Проверка клемм: не подтверждено ' + terminals.length +
-      ' концов проводников — ' + terminals.slice(0, 4).map(item =>
-        item.link + ' · ' + item.tag + ' · ' + item.pin + ': ' +
+      ' концов проводников' + (mismatch ? ', из них несовместимо ' + mismatch : '') + ' — ' +
+      ordered.slice(0, 4).map(item =>
+        item.link + ' · ' + item.tag + ' · ' + item.pin + (item.sku ? ' (' + item.sku + ')' : '') + ': ' +
         (item.status === 'mismatch' ? 'несовместимо' : 'недостаточно данных')).join('; ') +
       (terminals.length > 4 ? '; и ещё ' + (terminals.length - 4) : '') + '.' : '';
     const gaps = gapsText + terminalText;
@@ -1182,7 +1261,8 @@ const H = typeof module === 'undefined' ? StudioHardware : require('./hardware.j
     p = add(p,'abb2CSR255140R1404','hq-rcd',{row:0,slot:9});
     p = editDevice(p,'hq-rcd',{tag:'QD0'});
     // Защитный проводник ввода идёт на PE-клеммник, а не на контакт автомата.
-    p = add(p,'seTrv22pe','hq-pe',{row:2,slot:0});
+    // PE ввода 10 мм²: клемма NSYTRV62PE (жёсткий и гибкий 0,2–10 мм²).
+    p = add(p,'seTrv62pe','hq-pe',{row:2,slot:0});
     p = editDevice(p,'hq-pe',{tag:'XPE1'});
     const feeders = [['QF1','F1',2],['QF2','F2',4],['QF3','F3',6],['QF4','F4',8]];
     for (const [tag,id,slot] of feeders) {
@@ -1208,7 +1288,8 @@ const H = typeof module === 'undefined' ? StudioHardware : require('./hardware.j
       inside = add(inside,'abb2CDS252001R0325','inp'); inside = editDevice(inside,'inp',{tag:tag+'QF0'});
       // QD0 — устройство защитного отключения. ESB20-20N-06 — контактор, для дифавщиты не подходит.
       inside = add(inside,'abbF202A','rcd'); inside = editDevice(inside,'rcd',{tag:tag+'QD0'});
-      inside = add(inside,'seTrv22pe','pe'); inside = editDevice(inside,'pe',{tag:tag+'XPE'});
+      // PE 6 мм²: клемма NSYTRV42PE (жёсткий и гибкий 0,14–6 мм²).
+      inside = add(inside,'seTrv42pe','pe'); inside = editDevice(inside,'pe',{tag:tag+'XPE'});
       inside = add(inside,'abb2CDS251001R0165',tag+'Q1'); inside = editDevice(inside,tag+'Q1',{tag:tag+'Q1'});
       inside = add(inside,'abb2CDS251001R0105',tag+'Q2'); inside = editDevice(inside,tag+'Q2',{tag:tag+'Q2'});
       inside = add(inside,'abb2CDS251001R0165',tag+'Q3'); inside = editDevice(inside,tag+'Q3',{tag:tag+'Q3'});

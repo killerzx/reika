@@ -209,10 +209,12 @@ const StudioConnections = (() => {
         const result = check(data, wire);
         const spec = catalog.devices[device.part] || {};
         out.push({link:link.tag, linkId:link.id, end, device:device.id, tag:device.tag,
+          part:device.part, board:project.designation || '', purpose:'',
           sku:spec.sku || '', pin:pos.pin, section:link.section ?? null,
           conductor:link.conductor || null, lug:link.lug || null,
           conductors:link.cores || 1, form:result.form, formLabel:FORMS[result.form] || '',
-          wire:describe(wire), status:result.status,
+          wire:describe(wire), range:rangesText(data?.terminalSections || {}),
+          source:data?.provenance?.source || '', status:result.status,
           reasons:result.reasons, notes:result.notes,
           text:result.reasons.concat(result.notes).join(' ')});
       }
@@ -228,7 +230,20 @@ const StudioConnections = (() => {
     : item.status === 'mismatch' ? 'Несовместимо'
     : item.status === 'na' ? 'Неприменимо' : 'Недостаточно данных';
 
-  return Object.freeze({check, checkProject, issuesOf, textOf, formOf, describe,
+  // Допустимые диапазоны паспорта одним текстом: причина отказа называет числа.
+  function rangesTextOf(data) {
+    const ranges = data?.terminalSections || {};
+    const parts = [];
+    if (range(ranges.rigid)) parts.push('жёсткий ' + fmt(ranges.rigid[0]) + '–' + fmt(ranges.rigid[1]) + ' мм²');
+    if (range(ranges.flexible)) parts.push('гибкий ' + fmt(ranges.flexible[0]) + '–' + fmt(ranges.flexible[1]) + ' мм²');
+    if (range(ranges.ferrule)) parts.push('с наконечником ' + fmt(ranges.ferrule[0]) + '–' + fmt(ranges.ferrule[1]) + ' мм²');
+    if (range(ranges.ferruleDouble)) parts.push('два с двойным НШВИ ' + fmt(ranges.ferruleDouble[0]) + '–' + fmt(ranges.ferruleDouble[1]) + ' мм²');
+    if (range(ranges.twin?.rigid)) parts.push('два без наконечника, жёсткий ' + fmt(ranges.twin.rigid[0]) + '–' + fmt(ranges.twin.rigid[1]) + ' мм²');
+    if (range(ranges.twin?.flexible)) parts.push('два без наконечника, гибкий ' + fmt(ranges.twin.flexible[0]) + '–' + fmt(ranges.twin.flexible[1]) + ' мм²');
+    return parts.join(', ');
+  }
+
+  return Object.freeze({check, checkProject, issuesOf, textOf, formOf, describe, rangesText:rangesTextOf,
     LUGS, MATERIALS, CONDUCTORS, FORMS});
 })();
 

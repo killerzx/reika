@@ -677,7 +677,7 @@ const StudioMountView = (() => {
             <dt>Два с двойным НШВИ</dt><dd>${sectionsOf(data.terminalSections?.ferruleDouble)}</dd>
             <dt>Два без наконечника</dt><dd>${sectionsOf(data.terminalSections?.twin?.rigid)}</dd>
             <dt>Проводников в клемме</dt><dd>${data.conductorsPerTerminal ?? 'Нет данных'}</dd>
-            <dt>Момент</dt><dd>${data.torque ? data.torque + ' Н·м' : 'Нет данных'}</dd>
+            <dt>Момент</dt><dd>${data.torqueRange ? String(data.torqueRange[0]).replace('.', ',') + '–' + String(data.torqueRange[1]).replace('.', ',') + ' Н·м' : data.torque ? data.torque + ' Н·м' : 'Нет данных'}</dd>
             <dt>Длина зачистки</dt><dd>${data.stripLength ? data.stripLength + ' мм' : 'Нет данных'}</dd>
             <dt>Тип клеммы</dt><dd>${escape(data.terminalType || 'Нет данных')}</dd>
             <dt>Соединительная шина</dt><dd>${data.busbar === true ? 'допустима' : data.busbar === false ? 'не предусмотрена' : 'Нет данных'}</dd>

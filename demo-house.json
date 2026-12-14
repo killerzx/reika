@@ -43,11 +43,11 @@
     },
     {
       "id": "hq-pe",
-      "part": "seTrv22pe",
+      "part": "seTrv62pe",
       "row": 2,
       "slot": 0,
       "tag": "XPE1",
-      "label": "Linergy TR NSYTRV22PE PE 2,5 мм²"
+      "label": "Linergy TR NSYTRV62PE PE 6 мм²"
     },
     {
       "id": "F1",
@@ -440,11 +440,11 @@
         },
         {
           "id": "pe",
-          "part": "seTrv22pe",
+          "part": "seTrv42pe",
           "row": 0,
           "slot": 4,
           "tag": "F1XPE",
-          "label": "Linergy TR NSYTRV22PE PE 2,5 мм²"
+          "label": "Linergy TR NSYTRV42PE PE 4 мм²"
         },
         {
           "id": "F1Q1",
@@ -638,11 +638,11 @@
         },
         {
           "id": "pe",
-          "part": "seTrv22pe",
+          "part": "seTrv42pe",
           "row": 0,
           "slot": 4,
           "tag": "F2XPE",
-          "label": "Linergy TR NSYTRV22PE PE 2,5 мм²"
+          "label": "Linergy TR NSYTRV42PE PE 4 мм²"
         },
         {
           "id": "F2Q1",
@@ -836,11 +836,11 @@
         },
         {
           "id": "pe",
-          "part": "seTrv22pe",
+          "part": "seTrv42pe",
           "row": 0,
           "slot": 4,
           "tag": "GXPE",
-          "label": "Linergy TR NSYTRV22PE PE 2,5 мм²"
+          "label": "Linergy TR NSYTRV42PE PE 4 мм²"
         },
         {
           "id": "GQ1",
@@ -1018,11 +1018,11 @@
         },
         {
           "id": "pe",
-          "part": "seTrv22pe",
+          "part": "seTrv42pe",
           "row": 0,
           "slot": 4,
           "tag": "BXPE",
-          "label": "Linergy TR NSYTRV22PE PE 2,5 мм²"
+          "label": "Linergy TR NSYTRV42PE PE 4 мм²"
         },
         {
           "id": "BQ1",
