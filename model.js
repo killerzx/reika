@@ -12,12 +12,33 @@ const H = typeof module === 'undefined' ? StudioHardware : require('./hardware.j
   const supplyPhases = Object.freeze({230:Object.freeze(['L','L1','N','PE']),400:Object.freeze(['L1','L2','L3','N','PE'])});
   const allPhases = Object.freeze(['L','L1','L2','L3','N','PE']);
   const inletSides = Object.freeze(['top','bottom','left','right']);
+  // Системы заземления и состав жил. Нормативная основа — IEC 60364-1, 312.2.
+  // «Не определена» — отсутствие поля, а не отдельная система.
   const earthing = Object.freeze({
-    'TN-S': {name:'TN-S', cores:{230:['L','N','PE'],400:['L1','L2','L3','N','PE']}},
-    'TN-C': {name:'TN-C', cores:{230:['L','PEN'],400:['L1','L2','L3','PEN']}},
-    'TN-C-S': {name:'TN-C-S', cores:{230:['L','N','PE'],400:['L1','L2','L3','N','PE']}},
-    'TT': {name:'TT', cores:{230:['L','N','PE'],400:['L1','L2','L3','N','PE']}},
+    'TN-S': {name:'TN-S', cores:{230:['L','N','PE'],400:['L1','L2','L3','N','PE']},
+      source:'IEC 60364-1, 312.2.1', pe:true, pen:false,
+      rule:'N и PE разделены на всём пути. PEN не применяется.'},
+    'TN-C': {name:'TN-C', cores:{230:['L','PEN'],400:['L1','L2','L3','PEN']},
+      source:'IEC 60364-1, 312.2.2', pe:false, pen:true,
+      rule:'Функции N и PE совмещены в PEN. Отдельный PE не применяется.'},
+    'TN-C-S': {name:'TN-C-S', cores:{230:['L','N','PE'],400:['L1','L2','L3','N','PE']},
+      source:'IEC 60364-1, 312.2.3', pe:true, pen:true,
+      rule:'PEN разделён на N и PE. Точка разделения должна быть указана в проекте.'},
+    'TT': {name:'TT', cores:{230:['L','N','PE'],400:['L1','L2','L3','N','PE']},
+      source:'IEC 60364-1, 312.2.5', pe:true, pen:false,
+      rule:'PE присоединён к местному заземлителю. N и PE разделены.'},
+    'IT': {name:'IT', cores:{230:['L','N','PE'],400:['L1','L2','L3','N','PE']},
+      source:'IEC 60364-1, 312.2.4', pe:true, pen:false,
+      rule:'Нейтраль изолирована или заземлена через большое сопротивление.'},
   });
+  const coreNameList = Object.freeze(['L','L1','L2','L3','N','PE','PEN']);
+  // Явное поле проекта. Пустое значение означает «не определена».
+  function earthingSystemOf(raw) {
+    if (raw === undefined || raw === null || raw === '') return undefined;
+    const value = String(raw);
+    if (!Object.hasOwn(earthing, value)) throw Error('Система заземления: TN-S, TN-C, TN-C-S, TT или IT.');
+    return value;
+  }
   // Цвета жил по ПУЭ 1.1.29 и ГОСТ 33542: L1 коричневый, L2 чёрный, L3 серый, N синий, PE жёлто-зелёный.
   const coreColors = Object.freeze({L:'#8a5a3b',L1:'#8a5a3b',L2:'#232323',L3:'#6e6e6e',N:'#2879cd',PE:'#2f8f3d',PEN:'#2f8f3d'});
   const coreNames = Object.freeze({L:'L',L1:'L1',L2:'L2',L3:'L3',N:'N',PE:'PE',PEN:'PEN'});
@@ -211,6 +232,33 @@ const H = typeof module === 'undefined' ? StudioHardware : require('./hardware.j
     return Object.keys(out).length ? out : undefined;
   }
 
+  // Ручная маркировка проводников. Автоматическая маркировка — tag проводника;
+  // ручная сохраняется при пересчёте, повторные обозначения видны проверкой.
+  function wireMarksOf(raw, links) {
+    if (raw === undefined || raw === null) return undefined;
+    if (typeof raw !== 'object' || Array.isArray(raw)) throw Error('Ручная маркировка проводников указана неверно.');
+    const ids = new Set((links || []).map(link => link.id));
+    const out = {};
+    for (const [id, value] of Object.entries(raw)) {
+      if (!ids.has(id)) continue;
+      if (typeof value !== 'string' || !value.trim() || value.trim().length > 24) {
+        throw Error('Маркировка проводника — до 24 символов.');
+      }
+      out[id] = value.trim();
+    }
+    return Object.keys(out).length ? out : undefined;
+  }
+
+  function setWireMark(p, boardId, linkId, mark) {
+    return withBoard(p, boardId, board => {
+      if (!(board.links || []).some(link => link.id === linkId)) throw Error('Провод не найден.');
+      const marks = {...(board.wireMarks || {})};
+      if (mark === undefined || mark === null || String(mark).trim() === '') delete marks[linkId];
+      else marks[linkId] = String(mark).trim();
+      return {...board, ...(Object.keys(marks).length ? {wireMarks:marks} : {wireMarks:undefined})};
+    });
+  }
+
   // Перемычки между клеммниками: электрическое объединение контактов.
   // Допускаются только клеммники одной серии, ряда и фазы.
   function bridgesOf(raw, devices) {
@@ -267,6 +315,7 @@ const H = typeof module === 'undefined' ? StudioHardware : require('./hardware.j
     if (!text(project.title,80)) throw Error('Укажите название проекта до 80 символов.');
     const rows = rowsOf(project), devices = devicesOf(project.devices,rows), links = linksOf(project.links,devices);
     const wireLabels = wireLabelsOf(project.wireLabels, links);
+    const wireMarks = wireMarksOf(project.wireMarks, links);
     const wireOptions = wireOptionsOf(project.wireOptions);
     let supply;
     if (project.supply !== undefined && project.supply !== null && project.supply !== '') {
@@ -299,7 +348,7 @@ const H = typeof module === 'undefined' ? StudioHardware : require('./hardware.j
     const sheet = sheetInfo(project.sheet);
     const normalized = {version:2,id,designation,location,position,kind,...(supply===undefined?{}:{supply}),
       title:project.title.trim(),enclosure:project.enclosure,rows,devices,links,
-      ...(wireLabels?{wireLabels}:{}),...(wireOptions?{wireOptions}:{}),
+      ...(wireLabels?{wireLabels}:{}),...(wireMarks?{wireMarks}:{}),...(wireOptions?{wireOptions}:{}),
       ...(mountings.length?{mountings}:{}),...(bridges?{bridges}:{}),...(boardCase?{case:boardCase}:{}),
       ...(sheet?{sheet}:{})};
     const inlets = supply === undefined ? undefined : inletsOf(project, normalized, rows, devices);
@@ -310,7 +359,7 @@ const H = typeof module === 'undefined' ? StudioHardware : require('./hardware.j
 
   // --- Проект из нескольких щитов --------------------------------------
   const boardFields = Object.freeze(['version','id','designation','location','position','supply','title',
-    'enclosure','rows','devices','links','lines','diagram','inlets','inlet','kind','mountings','case','sheet','wireLabels','wireOptions','bridges']);
+    'enclosure','rows','devices','links','lines','diagram','inlets','inlet','kind','mountings','case','sheet','wireLabels','wireMarks','wireOptions','bridges']);
   // Лист схемы: формат, ориентация, масштаб и поля основной надписи.
   function sheetInfo(raw) {
     if (raw === undefined || raw === null) return null;
@@ -407,6 +456,42 @@ const H = typeof module === 'undefined' ? StudioHardware : require('./hardware.j
       if (!Number.isFinite(cable.section) || cable.section < 0.5 || cable.section > 300) throw Error('Сечение межщитового кабеля: от 0,5 до 300 мм².');
       if (cable.material !== undefined && !Object.hasOwn(wireMaterials, cable.material)) throw Error('Материал жилы: медь или алюминий.');
       if (!Number.isFinite(cable.length) || cable.length < 0.5 || cable.length > 2000) throw Error('Длина межщитовой линии: от 0,5 до 2000 м.');
+      // Жилы кабеля. Старые файлы поля не имеют: топология не меняется,
+      // сеть показывает «жилы не определены» и не подтверждает готовность.
+      let cores;
+      if (link.cores !== undefined) {
+        if (!Array.isArray(link.cores) || !link.cores.length || link.cores.length > 7) {
+          throw Error('Жилы межщитового кабеля ' + tag + ': от 1 до 7.');
+        }
+        const used = new Set();
+        cores = link.cores.map((core, coreIndex) => {
+          if (!core || !coreNameList.includes(core.name)) throw Error('Жила ' + (coreIndex + 1) + ' кабеля ' + tag + ': неизвестное назначение.');
+          if (used.has(core.name)) throw Error('Жила ' + core.name + ' кабеля ' + tag + ' указана дважды.');
+          used.add(core.name);
+          const section = core.section === undefined ? cable.section : core.section;
+          if (!Number.isFinite(section) || section < 0.5 || section > 300) throw Error('Сечение жилы ' + core.name + ' кабеля ' + tag + ': от 0,5 до 300 мм².');
+          if (core.conductor !== undefined && !Object.hasOwn({rigid:1, flexible:1}, core.conductor)) throw Error('Тип жилы ' + core.name + ': жёсткая или гибкая.');
+          if (core.material !== undefined && !Object.hasOwn(wireMaterials, core.material)) throw Error('Материал жилы ' + core.name + ': медь или алюминий.');
+          for (const [key, label] of [['lugFrom','Наконечник со стороны питания'], ['lugTo','Наконечник со стороны приёма']]) {
+            if (core[key] !== undefined && !Object.hasOwn(wireLugs, core[key])) throw Error(label + ': неизвестный тип.');
+          }
+          if (core.length !== undefined && (!Number.isFinite(core.length) || core.length < 0.5 || core.length > 2000)) {
+            throw Error('Длина жилы ' + core.name + ' кабеля ' + tag + ': от 0,5 до 2000 м.');
+          }
+          if (core.color !== undefined && (!text(core.color, 20))) throw Error('Цвет жилы ' + core.name + ': до 20 символов.');
+          const fromEnd = core.from === undefined ? undefined : {board:from.id, ...endpointOf(core.from, from, 'жилы ' + core.name)};
+          const toEnd = core.to === undefined ? undefined : {board:to.id, ...endpointOf(core.to, to, 'жилы ' + core.name)};
+          return {name:core.name, section,
+            ...(core.color === undefined ? {} : {color:core.color.trim()}),
+            ...(core.material === undefined ? {} : {material:core.material}),
+            ...(core.conductor === undefined ? {} : {conductor:core.conductor}),
+            ...(core.lugFrom === undefined ? {} : {lugFrom:core.lugFrom}),
+            ...(core.lugTo === undefined ? {} : {lugTo:core.lugTo}),
+            ...(core.length === undefined ? {} : {length:core.length}),
+            ...(fromEnd === undefined ? {} : {from:fromEnd}),
+            ...(toEnd === undefined ? {} : {to:toEnd})};
+        });
+      }
       return {
         id:link.id.trim(),
         tag,
@@ -419,6 +504,7 @@ const H = typeof module === 'undefined' ? StudioHardware : require('./hardware.j
         ...(conditions === undefined ? {} : {conditions}),
         calcMode:link.calcMode === 'manual' ? 'manual' : 'auto',
         ...(link.locked === true ? {locked:true} : {}),
+        ...(cores === undefined ? {} : {cores}),
       };
     });
   }
@@ -482,8 +568,9 @@ const H = typeof module === 'undefined' ? StudioHardware : require('./hardware.j
     }
     const layout = projectLayoutOf(input.layout, [active, ...boards]);
     const source = sourceOf(input.source);
+    const earthingSystem = earthingSystemOf(input.earthingSystem);
     return {...active, boards, boardLinks, activeBoard:active.id, ...(layout === undefined ? {} : {layout}),
-      ...(source === undefined ? {} : {source})};
+      ...(source === undefined ? {} : {source}), ...(earthingSystem === undefined ? {} : {earthingSystem})};
   }
 
   function allBoards(p) {
@@ -500,7 +587,10 @@ const H = typeof module === 'undefined' ? StudioHardware : require('./hardware.j
     const target = boardOf(p, id);
     if (!target) throw Error('Щит не найден.');
     const rest = (p.boards || []).filter(board => board.id !== id);
-    return validate({...target, boards:[...rest, stripBoard(p)], boardLinks:p.boardLinks || []});
+    return validate({...target, boards:[...rest, stripBoard(p)], boardLinks:p.boardLinks || [],
+      ...(p.earthingSystem === undefined ? {} : {earthingSystem:p.earthingSystem}),
+      ...(p.source === undefined ? {} : {source:p.source}),
+      ...(p.layout === undefined ? {} : {layout:p.layout})});
   }
 
   function editBoard(p, id, patch) {
@@ -1210,7 +1300,7 @@ const H = typeof module === 'undefined' ? StudioHardware : require('./hardware.j
       {id:'ap-g5',name:'Стиральная машина',consumer:'washer',power:2200,length:11,section:2.5}];
     p={...p,lines:groups.map(g=>({id:'ap-l-'+g.id,consumer:g.consumer,name:g.name,power:g.power,voltage:230,
       phases:1,length:g.length,cable:{mark:'ВВГнг(А)-LS',cores:3,section:g.section},side:'bottom',device:g.id}))};
-    return {...p,title:'Квартирный щит, 8 линий'};
+    return {...p,title:'Квартирный щит, 8 линий',earthingSystem:'TN-C-S'};
   }
 
   function officeDemo() {
@@ -1232,7 +1322,7 @@ const H = typeof module === 'undefined' ? StudioHardware : require('./hardware.j
       cable:{mark:'ВВГнг(А)-LS',cores:5,section:10},
       connections:[...['L1','L2','L3','N'].map((core,index)=>({core,device:'of-input',pin:'P'+(index+1)})),
         {core:'PE',device:'of-pe',pin:'P1'}]}};
-    return {...p,title:'Офисный щит, три фазы'};
+    return {...p,title:'Офисный щит, три фазы',earthingSystem:'TN-S'};
   }
 
   // Два щита одного объекта: квартирный и гаражный, связанные кабелем.
@@ -1245,9 +1335,15 @@ const H = typeof module === 'undefined' ? StudioHardware : require('./hardware.j
     p = validate({...p,lines:[{id:'gar-l1',consumer:'socket',name:'Розетки гаража',power:1800,voltage:230,
       phases:1,length:15,cable:{mark:'ВВГнг(А)-LS',cores:3,section:2.5},side:'bottom',device:'gar-1'}]});
     p = switchBoard(p,'board-1');
+    // Пример неполной защитной цепи: в кабеле заданы только L и N,
+    // жила PE отсутствует. Проверка должна назвать это ошибкой, а не «ок».
     p = connectBoards(p,{id:'bl-1',tag:'К1',from:{board:'board-1',device:'ap-input',pin:'P2'},
       to:{board:garage,device:'gar-1',pin:'P1'},phases:1,
-      cable:{mark:'ВВГнг(А)-LS',cores:3,section:2.5,material:'copper',length:18}});
+      cable:{mark:'ВВГнг(А)-LS',cores:3,section:2.5,material:'copper',length:18},
+      cores:[{name:'L',section:2.5,conductor:'rigid',lugFrom:'none',lugTo:'none',
+        from:{device:'ap-input',pin:'P2'},to:{device:'gar-1',pin:'P1'}},
+        {name:'N',section:2.5,conductor:'rigid',lugFrom:'none',lugTo:'none',
+        from:{device:'ap-input',pin:'P4'},to:{device:'gar-1',pin:'P2'}}]});
     return p;
   }
 
@@ -1266,6 +1362,10 @@ const H = typeof module === 'undefined' ? StudioHardware : require('./hardware.j
     // PE ввода 10 мм²: клемма NSYTRV62PE (жёсткий и гибкий 0,2–10 мм²).
     p = add(p,'seTrv62pe','hq-pe',{row:2,slot:0});
     p = editDevice(p,'hq-pe',{tag:'XPE1'});
+    // Шина N: восемь отдельных контактов. Паспортных данных в каталоге нет,
+    // поэтому проверка каждого контакта честно показывает «недостаточно данных».
+    p = add(p,'iekYNN10698DK07','hq-nbus',{row:2,slot:2});
+    p = editDevice(p,'hq-nbus',{tag:'XN1'});
     const feeders = [['QF1','F1',2],['QF2','F2',4],['QF3','F3',6],['QF4','F4',8]];
     for (const [tag,id,slot] of feeders) {
       p = add(p,'abb2CDS252001R0325',id,{row:1,slot});
@@ -1327,7 +1427,21 @@ const H = typeof module === 'undefined' ? StudioHardware : require('./hardware.j
       {id:'bl-5',tag:'К4',from:{board:'board-1',device:'F4',pin:'P2'},to:{board:'board-5',device:'inp',pin:'P1'},phases:1,
         cable:{mark:'ВВГнг(А)-LS',cores:3,section:4,material:'copper',length:46},conditions:{method:'D2',ambient:20,grouped:1,insulation:'pvc'}},
     ];
-    p = switchBoard(validate({...p, boardLinks:links}), 'board-1');
+    // Явные жилы каждого межщитового кабеля: L, N и PE с точками подключения.
+    // PE идёт от клеммника главного щита к клеммнику принимающего щита.
+    const wired = links.map(link => {
+      const section = link.cable.section;
+      return {...link, cores:[
+        {name:'L', section, conductor:'rigid', lugFrom:'none', lugTo:'none',
+          from:{device:link.from.device, pin:link.from.pin}, to:{device:link.to.device, pin:link.to.pin}},
+        {name:'N', section, conductor:'rigid', lugFrom:'none', lugTo:'none',
+          from:{device:link.from.device, pin:link.from.pin === 'P2' ? 'P4' : link.from.pin},
+          to:{device:link.to.device, pin:'P2'}},
+        {name:'PE', section, conductor:'rigid', lugFrom:'none', lugTo:'none',
+          from:{device:'hq-pe', pin:'P1'}, to:{device:'pe', pin:'P1'}},
+      ]};
+    });
+    p = switchBoard(validate({...p, boardLinks:wired}), 'board-1');
     // Физическая компоновка главного щита: корпус 600×800×200 мм и монтажные элементы.
     p = validate({...p, case:{width:600, height:800, depth:200, material:'steel', ip:'IP31', ventilation:'none'}});
     const mounting = (type, x, y, w, h, label) => ({id:'mount-' + type + '-' + x + '-' + y, type, x, y, w, h, rotation:0, label});
@@ -1347,7 +1461,7 @@ const H = typeof module === 'undefined' ? StudioHardware : require('./hardware.j
     ]});
     // Пример исходных данных для расчёта КЗ: трансформатор 400 кВ·А, uk = 4 %.
     // Это демонстрационные значения, пользователь заменяет их своими.
-    return validate({...p, source:{mode:'transformer', kVA:400, uk:4}});
+    return validate({...p, earthingSystem:'TN-C-S', source:{mode:'transformer', kVA:400, uk:4}});
   }
 
   function demos() {
@@ -1551,10 +1665,10 @@ const H = typeof module === 'undefined' ? StudioHardware : require('./hardware.j
 
   return {catalog,geometry,wireColors,phases,supplyNames,empty,validate,add,move,editDevice,replacePart,remove,connect,disconnect,renameLink,editLink,bom,
     addMounting,editMounting,removeMounting,moveMounting,fixMountings,setCase,hardware:H,
-    placeDevice,alignDevices,setWireRoute,clearWireRoutes,moveWireLabel,resetWireLabel,
+    placeDevice,alignDevices,setWireRoute,clearWireRoutes,moveWireLabel,resetWireLabel,setWireMark,
     ensureBusbars,addBridge,removeBridge,
     diagram,history,record,undo,redo,zoom,snap,railTarget,csvCell,demo,demos,terminals,terminalRows,setTerminal,
-    phaseSummary,phaseWarnings,diagramPositions,inletCores,inletTarget,inletChecks,inletSides,earthing,coreColors,cableMarks,duplicateDevice,sourceOf,
+    phaseSummary,phaseWarnings,diagramPositions,inletCores,inletTarget,inletChecks,inletSides,earthing,earthingSystemOf,coreNameList,coreColors,cableMarks,duplicateDevice,sourceOf,
     protectiveFaults,readyForInstall,mountReadiness,documentStatus,switchingKinds,connectionChecks,connections:CN,
     allBoards,boardOf,switchBoard,editBoard,addBoard,duplicateBoard,removeBoard,moveBoard,
     connectBoards,editBoardLink,disconnectBoards,stripBoard,setBoardPosition,

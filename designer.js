@@ -37,6 +37,7 @@ const StudioDesigner = (() => {
   const num = value => new Intl.NumberFormat('ru', {maximumFractionDigits:1}).format(value);
   const esc = value => String(value ?? '').replace(/[&<>"']/g, ch => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]));
   const model = () => (typeof Studio !== 'undefined' ? Studio : null);
+  const network = () => (typeof StudioNetwork !== 'undefined' ? StudioNetwork : null);
 
   function svgIcon(part) {
     const ns = 'http://www.w3.org/2000/svg';
@@ -159,6 +160,7 @@ const StudioDesigner = (() => {
       ['visual','Визуальный редактор','▦'],
       ['schemes','Схемы и провода','⌁'],
       ['diagram','Однолинейная','⊶'],
+      ['supply','Схема электроснабжения','⚡'],
       ['loads','Расчёты','∑'],
       ['labels','Маркировка','▤'],
       ['spec','Спецификация','☰'],
@@ -218,6 +220,7 @@ const StudioDesigner = (() => {
     const defs = {
       canvas:['Визуальный редактор','Физическая компоновка, коммутация и однолинейная схема щита'],
       loads:['Расчёты','Нагрузки, токи линий, распределение по фазам и предварительный подбор'],
+      supply:['Схема электроснабжения','Источник, щиты, кабели, жилы, шины N и PE и проверка защитной цепи'],
       labels:['Маркировка','Аппараты, клеммы, проводники, линии и предупреждающие надписи'],
       docs:['Документация','Паспорта, журнал соединений, статус готовности и печать проекта'],
       spec:['Спецификация','Оборудование и журнал соединений'],
@@ -321,6 +324,7 @@ const StudioDesigner = (() => {
       if (key === 'schemes') root.querySelector('[data-act="wiring"]')?.click();
       if (key === 'diagram') root.querySelector('[data-act="diagram"]')?.click();
       if (key === 'visual') root.querySelector('[data-act="layout"]')?.click();
+      if (key === 'supply') renderSupply(root);
       if (key === 'docs' && !nodes.docs.body.childElementCount) renderDocs(root);
       if (key === 'manual') return;
       if (key === 'loads' || key === 'spec') {
@@ -1148,6 +1152,7 @@ const StudioDesigner = (() => {
         objectHead.replaceChildren(h('b','',project?.title || 'Щит'), h('span','', (project?.rows || []).join(' × ') + ' мест · ' + supply));
       }
     }
+    if (state.tab === 'supply') renderSupply(root);
     if (state.tab === 'docs') renderDocs(root);
     if (state.tab === 'loads') renderLoads(root);
     if (state.tab === 'estimate') renderEstimate(root);
@@ -1156,6 +1161,126 @@ const StudioDesigner = (() => {
     if (state.tab === 'assistant') { /* чат сохраняется, обновлять не нужно */ }
     const spec = nodes.spec.body.querySelector('[data-spec-stats]');
     void spec;
+  }
+
+  // Переход с общей схемы к щиту: выбор щита в редакторе и вкладка «Визуальный редактор».
+  function openBoard(root, id) {
+    const select = root.querySelector('select[data-board]') || document.querySelector('select[data-board]');
+    if (!select) return;
+    select.value = id;
+    select.dispatchEvent(new Event('change', {bubbles:true}));
+    showTab('visual');
+  }
+
+  // Вкладка «Схема электроснабжения»: та же модель проекта, что у редактора.
+  function renderSupply(root) {
+    const M = model(), N = network();
+    const body = state.nodes?.supply?.body;
+    const project = state.api?.project?.();
+    if (!M || !N || !body || !project) return;
+    const P = typeof StudioProjectScheme !== 'undefined' ? StudioProjectScheme : null;
+    body.replaceChildren();
+    const card = h('div','ep-card-panel');
+    card.append(h('h3','','Система заземления проекта'));
+    const row = h('div','ep-field-grid');
+    const label = h('label',''); label.append(document.createTextNode('Система'));
+    const select = h('select');
+    for (const [value, text] of [['','Не определена'], ...Object.keys(M.earthing).map(name => [name, name])]) {
+      const option = h('option','',text); option.value = value; select.append(option);
+    }
+    select.value = project.earthingSystem || '';
+    select.onchange = () => state.api.commit(pr => ({...pr, earthingSystem: select.value || undefined}),
+      select.value ? 'Система заземления: ' + select.value + '.' : 'Система заземления не определена.');
+    label.append(select); row.append(label); card.append(row);
+    const info = N.systemInfo(project);
+    card.append(h('p','ep-note', info
+      ? info.rule + ' Нормативный источник: ' + info.source + '.'
+      : 'Система не указана: проверить N, PE и PEN нельзя. Автоматически система не назначается.'));
+    body.append(card);
+    if (P) {
+      const wrap = h('div','ep-card-panel');
+      wrap.append(h('h3','','Источник, щиты и межщитовые кабели'));
+      const svg = document.createElementNS('http://www.w3.org/2000/svg','svg');
+      svg.setAttribute('role','img');
+      svg.setAttribute('aria-label','Схема электроснабжения проекта');
+      svg.style.cssText = 'width:100%;height:auto;min-height:420px;background:#fff;border:1px solid #d8e0e5;border-radius:10px';
+      const target = document.createElementNS('http://www.w3.org/2000/svg','g');
+      svg.append(target);
+      const layout = P.draw(target, project, {});
+      svg.setAttribute('viewBox', '0 0 ' + layout.width + ' ' + layout.height);
+      svg.addEventListener('click', event => {
+        const cable = event.target.closest('[data-ps-link]');
+        if (cable) {
+          const found = (project.boardLinks || []).find(item => item.id === cable.dataset.psLink);
+          if (found) { openBoard(root, found.from.board); return; }
+        }
+        const box = event.target.closest('[data-ps-board]');
+        if (box) openBoard(root, box.dataset.psBoard);
+      });
+      wrap.append(svg, h('p','ep-note','Щёлкните щит или кабель, чтобы открыть связанный щит в редакторе.'));
+      body.append(wrap);
+    }
+    const boardsCard = h('div','ep-card-panel');
+    boardsCard.append(h('h3','','Щиты'));
+    const boards = h('table','ep-table');
+    const bhead = h('tr');
+    for (const title of ['Обозначение','Название','Сеть','Аппаратов','Входящих линий','Клеммник PE','']) bhead.append(h('th','',title));
+    const bbody = h('tbody');
+    for (const board of M.allBoards(project)) {
+      const tr = h('tr');
+      const pe = board.devices.find(device => /PE/.test(String((M.catalog.devices[device.part]||{}).name)));
+      tr.append(h('td','',board.designation || board.title), h('td','',board.title),
+        h('td','',M.supplyNames[board.supply] || 'Не указана'), h('td','',String(board.devices.length)),
+        h('td','',String((project.boardLinks || []).filter(link => link.to.board === board.id).length)),
+        h('td','',pe ? pe.tag : 'Нет'));
+      const td = h('td'); const button = h('button','button','Открыть');
+      button.type = 'button'; button.onclick = () => openBoard(root, board.id); td.append(button); tr.append(td);
+      bbody.append(tr);
+    }
+    boards.append(h('thead','', ''), bbody); boards.querySelector('thead').append(bhead);
+    boardsCard.append(boards); body.append(boardsCard);
+    const cablesCard = h('div','ep-card-panel');
+    cablesCard.append(h('h3','','Межщитовые кабели и жилы'));
+    const cables = h('table','ep-table');
+    const chead = h('tr');
+    for (const title of ['Марка','Откуда','Куда','Фаз','Кабель','Жилы','Сечения','Длина','Защитная жила','Проверка']) chead.append(h('th','',title));
+    const cbody = h('tbody');
+    for (const link of project.boardLinks || []) {
+      const rows = N.linkCoreRows(project).filter(item => item.linkId === link.id);
+      const cores = link.cores || [];
+      const protective = cores.find(core => core.name === 'PE' || core.name === 'PEN');
+      const bad = rows.filter(item => item.status === 'mismatch').length;
+      const unknown = rows.filter(item => item.status === 'nodata').length;
+      const text = !cores.length ? 'Жилы не определены' : bad ? 'Несовместимо: ' + bad : unknown ? 'Недостаточно данных' : 'Совместимо';
+      const tr = h('tr');
+      tr.append(h('td','',link.tag), h('td','',N.endpointLabel(project, link.from)),
+        h('td','',N.endpointLabel(project, link.to)), h('td','',String(link.phases)),
+        h('td','',link.cable.mark + ' ' + link.cable.cores + '×' + String(link.cable.section).replace('.', ',')),
+        h('td','',cores.length ? cores.map(core => core.name).join(', ') : 'Не определены'),
+        h('td','',cores.length ? cores.map(core => String(core.section ?? link.cable.section).replace('.', ',')).join(' / ') : '—'),
+        h('td','',String(link.cable.length) + ' м'),
+        h('td','',protective ? protective.name + ' ' + String(protective.section ?? link.cable.section).replace('.', ',') + ' мм²' : 'Нет'),
+        h('td','',text));
+      cbody.append(tr);
+    }
+    cables.append(h('thead'), cbody); cables.querySelector('thead').append(chead);
+    cablesCard.append(cables);
+    if (!(project.boardLinks || []).length) cablesCard.append(h('p','ep-note','Межщитовых связей нет.'));
+    body.append(cablesCard);
+    const checkCard = h('div','ep-card-panel');
+    checkCard.append(h('h3','','Проверка защитной цепи PE'));
+    const graph = N.peGraph(project);
+    checkCard.append(h('p','ep-note', graph.connected
+      ? 'Топологическая связь PE в модели есть. Физическая непрерывность прибором не проверялась.'
+      : 'Топологическая связь PE не подтверждена: есть разрыв или жилы не определены.'));
+    const list = h('ul','ep-issues');
+    const issues = N.verdict(project).issues.filter(item => /^pe|earthing|n-pe|core|bus/.test(item.code));
+    for (const issue of issues.slice(0, 12)) {
+      const li = h('li','', (issue.level === 'critical' ? 'Критично: ' : 'Замечание: ') + issue.text);
+      list.append(li);
+    }
+    if (!issues.length) list.append(h('li','','Ошибок защитной цепи не найдено.'));
+    checkCard.append(list); body.append(checkCard);
   }
 
   function showTab(key) {

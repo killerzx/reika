@@ -50,6 +50,14 @@
       "label": "Linergy TR NSYTRV62PE PE 6 мм²"
     },
     {
+      "id": "hq-nbus",
+      "part": "iekYNN10698DK07",
+      "row": 2,
+      "slot": 2,
+      "tag": "XN1",
+      "label": "Шина N ШНИ-6×9-8-Д-С"
+    },
+    {
       "id": "F1",
       "part": "abb2CDS252001R0325",
       "row": 1,
@@ -1195,7 +1203,60 @@
         "grouped": 1,
         "insulation": "pvc"
       },
-      "calcMode": "auto"
+      "calcMode": "auto",
+      "cores": [
+        {
+          "name": "L",
+          "section": 6,
+          "conductor": "rigid",
+          "lugFrom": "none",
+          "lugTo": "none",
+          "from": {
+            "board": "board-1",
+            "device": "F1",
+            "pin": "P2"
+          },
+          "to": {
+            "board": "board-2",
+            "device": "inp",
+            "pin": "P1"
+          }
+        },
+        {
+          "name": "N",
+          "section": 6,
+          "conductor": "rigid",
+          "lugFrom": "none",
+          "lugTo": "none",
+          "from": {
+            "board": "board-1",
+            "device": "F1",
+            "pin": "P4"
+          },
+          "to": {
+            "board": "board-2",
+            "device": "inp",
+            "pin": "P2"
+          }
+        },
+        {
+          "name": "PE",
+          "section": 6,
+          "conductor": "rigid",
+          "lugFrom": "none",
+          "lugTo": "none",
+          "from": {
+            "board": "board-1",
+            "device": "hq-pe",
+            "pin": "P1"
+          },
+          "to": {
+            "board": "board-2",
+            "device": "pe",
+            "pin": "P1"
+          }
+        }
+      ]
     },
     {
       "id": "bl-3",
@@ -1226,7 +1287,60 @@
         "grouped": 1,
         "insulation": "pvc"
       },
-      "calcMode": "auto"
+      "calcMode": "auto",
+      "cores": [
+        {
+          "name": "L",
+          "section": 6,
+          "conductor": "rigid",
+          "lugFrom": "none",
+          "lugTo": "none",
+          "from": {
+            "board": "board-1",
+            "device": "F2",
+            "pin": "P2"
+          },
+          "to": {
+            "board": "board-3",
+            "device": "inp",
+            "pin": "P1"
+          }
+        },
+        {
+          "name": "N",
+          "section": 6,
+          "conductor": "rigid",
+          "lugFrom": "none",
+          "lugTo": "none",
+          "from": {
+            "board": "board-1",
+            "device": "F2",
+            "pin": "P4"
+          },
+          "to": {
+            "board": "board-3",
+            "device": "inp",
+            "pin": "P2"
+          }
+        },
+        {
+          "name": "PE",
+          "section": 6,
+          "conductor": "rigid",
+          "lugFrom": "none",
+          "lugTo": "none",
+          "from": {
+            "board": "board-1",
+            "device": "hq-pe",
+            "pin": "P1"
+          },
+          "to": {
+            "board": "board-3",
+            "device": "pe",
+            "pin": "P1"
+          }
+        }
+      ]
     },
     {
       "id": "bl-4",
@@ -1257,7 +1371,60 @@
         "grouped": 0.9,
         "insulation": "pvc"
       },
-      "calcMode": "auto"
+      "calcMode": "auto",
+      "cores": [
+        {
+          "name": "L",
+          "section": 4,
+          "conductor": "rigid",
+          "lugFrom": "none",
+          "lugTo": "none",
+          "from": {
+            "board": "board-1",
+            "device": "F3",
+            "pin": "P2"
+          },
+          "to": {
+            "board": "board-4",
+            "device": "inp",
+            "pin": "P1"
+          }
+        },
+        {
+          "name": "N",
+          "section": 4,
+          "conductor": "rigid",
+          "lugFrom": "none",
+          "lugTo": "none",
+          "from": {
+            "board": "board-1",
+            "device": "F3",
+            "pin": "P4"
+          },
+          "to": {
+            "board": "board-4",
+            "device": "inp",
+            "pin": "P2"
+          }
+        },
+        {
+          "name": "PE",
+          "section": 4,
+          "conductor": "rigid",
+          "lugFrom": "none",
+          "lugTo": "none",
+          "from": {
+            "board": "board-1",
+            "device": "hq-pe",
+            "pin": "P1"
+          },
+          "to": {
+            "board": "board-4",
+            "device": "pe",
+            "pin": "P1"
+          }
+        }
+      ]
     },
     {
       "id": "bl-5",
@@ -1288,7 +1455,60 @@
         "grouped": 1,
         "insulation": "pvc"
       },
-      "calcMode": "auto"
+      "calcMode": "auto",
+      "cores": [
+        {
+          "name": "L",
+          "section": 4,
+          "conductor": "rigid",
+          "lugFrom": "none",
+          "lugTo": "none",
+          "from": {
+            "board": "board-1",
+            "device": "F4",
+            "pin": "P2"
+          },
+          "to": {
+            "board": "board-5",
+            "device": "inp",
+            "pin": "P1"
+          }
+        },
+        {
+          "name": "N",
+          "section": 4,
+          "conductor": "rigid",
+          "lugFrom": "none",
+          "lugTo": "none",
+          "from": {
+            "board": "board-1",
+            "device": "F4",
+            "pin": "P4"
+          },
+          "to": {
+            "board": "board-5",
+            "device": "inp",
+            "pin": "P2"
+          }
+        },
+        {
+          "name": "PE",
+          "section": 4,
+          "conductor": "rigid",
+          "lugFrom": "none",
+          "lugTo": "none",
+          "from": {
+            "board": "board-1",
+            "device": "hq-pe",
+            "pin": "P1"
+          },
+          "to": {
+            "board": "board-5",
+            "device": "pe",
+            "pin": "P1"
+          }
+        }
+      ]
     }
   ],
   "activeBoard": "board-1",
@@ -1296,5 +1516,6 @@
     "mode": "transformer",
     "kVA": 400,
     "uk": 4
-  }
+  },
+  "earthingSystem": "TN-C-S"
 }

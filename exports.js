@@ -90,6 +90,11 @@ const StudioExports = (() => {
     catch { return null; }
   }
 
+  function networkModule() {
+    try { return typeof module === 'undefined' ? (globalThis.StudioNetwork || null) : require('./network.js'); }
+    catch { return null; }
+  }
+
   function boardTable(p) {
     const Multi = multiModule();
     return [['Обозначение','Название','Место установки','Сеть','Аппаратов','Линий','Нагрузка с нижестоящими, Вт','Позиция X','Позиция Y'],
@@ -144,7 +149,210 @@ const StudioExports = (() => {
     return rows;
   }
 
+  // Ведомость проводников: каждая жила связи, ввода и межщитового кабеля.
+  // Пустое значение — «Не рассчитано» или «Нет данных», а не ноль.
+  function wireSchedule(p, routes) {
+    const N = networkModule();
+    const paths = new Map((routes || []).map(route => [route.id, route]));
+    const checks = M.connectionChecks ? M.connectionChecks(p) : [];
+    const rows = [['Номер','Щит','Откуда','Контакт','Куда','Контакт','Назначение','Фаза','Цвет',
+      'Материал','Сечение, мм²','Тип проводника','Наконечник A','Наконечник B','Проводников в клемме',
+      'Длина, м','Зачистка A, мм','Зачистка B, мм','Момент A, Н·м','Момент B, Н·м',
+      'Проверка A','Проверка B','Причины','Источник']];
+    const colors = {blue:'Синий',red:'Красный',green:'Зелёный',gray:'Серый',orange:'Оранжевый',purple:'Фиолетовый'};
+    const heads = {L:'Коричневый',L1:'Коричневый',L2:'Чёрный',L3:'Серый',N:'Синий',PE:'Жёлто-зелёный',PEN:'Жёлто-зелёный'};
+    const statusText = status => status === 'ok' ? 'Совместимо' : status === 'mismatch' ? 'Несовместимо'
+      : status === 'na' ? 'Неприменимо' : 'Недостаточно данных';
+    const range = list => Array.isArray(list) && list.length === 2
+      ? String(list[0]).replace('.', ',') + '–' + String(list[1]).replace('.', ',') : '';
+    const torqueText = data => data?.torqueRange ? range(data.torqueRange) : (data?.torque ?? '');
+    for (const board of M.allBoards(p)) {
+      for (const link of board.links || []) {
+        const ends = checks.filter(item => item.kind === 'link' && item.linkId === link.id);
+        const a = ends.find(item => item.end === 'a'), b = ends.find(item => item.end === 'b');
+        const dataA = M.catalog.engineeringOf(a?.part), dataB = M.catalog.engineeringOf(b?.part);
+        const route = paths.get(link.id);
+        const length = route?.length ?? link.length ?? null;
+        rows.push([link.tag, board.designation || board.title,
+          a ? a.tag : '—', a ? a.pin : '—', b ? b.tag : '—', b ? b.pin : '—',
+          'Связь аппаратов', link.phase || 'Не указана', colors[link.color || 'blue'] || heads[link.phase] || '',
+          link.material === 'aluminium' ? 'Алюминий' : 'Медь', link.section ?? 'Нет данных',
+          (a?.formLabel || 'Тип не указан') + (link.lug && link.lug !== 'none' ? ', ' + (M.connections.LUGS[link.lug] || link.lug) : ''),
+          a ? (M.connections.LUGS[a.lug] || 'Без наконечника') : 'Нет данных',
+          b ? (M.connections.LUGS[b.lug] || 'Без наконечника') : 'Нет данных',
+          link.cores || 1,
+          length === null ? 'Длина не рассчитана' : length,
+          dataA?.stripLength ?? 'Нет данных', dataB?.stripLength ?? 'Нет данных',
+          torqueText(dataA) || 'Нет данных', torqueText(dataB) || 'Нет данных',
+          a ? statusText(a.status) : 'Нет данных', b ? statusText(b.status) : 'Нет данных',
+          ends.map(item => item.text).filter(Boolean).join(' '), a?.source || b?.source || '']);
+      }
+      for (const item of checks.filter(entry => entry.kind === 'inlet')) {
+        const data = M.catalog.engineeringOf(item.part);
+        rows.push(['Ввод · ' + item.pin, board.designation || board.title, 'Кабель ввода', item.pin,
+          item.tag, item.pin, item.purpose || 'Жила ввода', item.purpose ? item.purpose.replace('Жила ввода ', '') : '',
+          heads[item.purpose ? item.purpose.replace('Жила ввода ', '') : ''] || '', 'Медь',
+          item.section ?? 'Нет данных', item.formLabel || 'Тип не указан',
+          M.connections.LUGS[item.lug] || 'Без наконечника', '', item.conductors || 1,
+          'Длина не рассчитана', data?.stripLength ?? 'Нет данных', '', torqueText(data) || 'Нет данных', '',
+          statusText(item.status), '', item.text, item.source || '']);
+      }
+    }
+    if (N) {
+      for (const row of N.linkCoreRows(p)) {
+        rows.push([row.tag + ' · ' + row.core, row.from.split(' · ')[0] || '', row.from, '', row.to, '',
+          row.core === 'PE' || row.core === 'PEN' ? 'Защитный проводник' : row.core === 'N' ? 'Рабочий ноль' : 'Фазный проводник',
+          row.core, row.color, row.material === 'aluminium' ? 'Алюминий' : (row.material ? 'Медь' : 'Нет данных'),
+          row.section ?? 'Нет данных', row.conductor === 'rigid' ? 'Жёсткий' : row.conductor === 'flexible' ? 'Гибкий' : 'Тип не указан',
+          row.lugFrom ? (M.connections.LUGS[row.lugFrom] || row.lugFrom) : 'Нет данных',
+          row.lugTo ? (M.connections.LUGS[row.lugTo] || row.lugTo) : 'Нет данных', 1,
+          row.length ?? 'Длина не рассчитана', '', '', '', '',
+          statusText(row.fromStatus || 'nodata'), statusText(row.toStatus || 'nodata'), row.text, row.source || '']);
+      }
+    }
+    return rows;
+  }
+
+  // Маркировка обоих концов. Ручное обозначение сохраняется, повтор виден статусом.
+  function markingRows(p) {
+    const rows = [['Щит','Провод','Начало','Конец','Источник маркировки','Повтор']];
+    const seen = new Map();
+    for (const board of M.allBoards(p)) {
+      for (const link of board.links || []) {
+        const mark = (board.wireMarks || {})[link.id] || link.tag;
+        seen.set(mark, (seen.get(mark) || 0) + 1);
+      }
+    }
+    for (const board of M.allBoards(p)) {
+      for (const link of board.links || []) {
+        const mark = (board.wireMarks || {})[link.id] || link.tag;
+        rows.push([board.designation || board.title, link.tag, mark + ':A', mark + ':B',
+          (board.wireMarks || {})[link.id] ? 'Ручная' : 'Автоматическая',
+          seen.get(mark) > 1 ? 'Да' : 'Нет']);
+      }
+    }
+    return rows;
+  }
+
+  // Расходные материалы из фактической модели. Длина только по рассчитанной
+  // трассе; технологический запас — отдельной строкой.
+  function materialRows(p, routes) {
+    const H = hardwareModule();
+    const N = networkModule();
+    const paths = new Map((routes || []).map(route => [route.id, route]));
+    const rows = [['Категория','Наименование','Ед.','Количество','Примечание']];
+    const wires = new Map();
+    const ferrules = new Map();
+    const addFerrule = (type, section) => {
+      if (!type || type === 'none') return;
+      const key = (M.connections.LUGS[type] || type) + ' · ' + (section ?? 'сечение не задано');
+      ferrules.set(key, (ferrules.get(key) || 0) + 1);
+    };
+    for (const board of M.allBoards(p)) {
+      for (const link of board.links || []) {
+        const section = link.section ?? null;
+        const key = (link.mark || 'Марка не указана') + ' · ' + (link.color || 'blue') + ' · ' + (section ?? 'сечение не задано');
+        const route = paths.get(link.id);
+        const length = route?.length ?? link.length ?? null;
+        const entry = wires.get(key) || {mark:link.mark || 'Марка не указана', color:link.color || 'blue',
+          section, count:0, known:0, unknown:0};
+        entry.count++;
+        if (length === null) entry.unknown++; else entry.known += length;
+        wires.set(key, entry);
+        for (const type of [link.lug, link.lug]) addFerrule(type, section);
+      }
+      for (const inlet of board.inlets || (board.inlet ? [board.inlet] : [])) {
+        for (const core of M.inletCores(board, inlet)) {
+          const key = inlet.cable.mark + ' · ' + core.name + ' · ' + core.section;
+          const entry = wires.get(key) || {mark:inlet.cable.mark, color:core.name,
+            section:core.section, count:0, known:0, unknown:0};
+          entry.count++; entry.unknown++;
+          wires.set(key, entry);
+        }
+      }
+    }
+    if (N) {
+      for (const row of N.linkCoreRows(p)) {
+        if (row.core === '—' || row.section === null) continue;
+        addFerrule(row.lugFrom, row.section);
+        addFerrule(row.lugTo, row.section);
+      }
+    }
+    for (const entry of wires.values()) {
+      rows.push(['Провода', entry.mark + ' · ' + entry.color + ' · ' + (entry.section ?? 'сечение не задано'),
+        'м', entry.known ? Math.round(entry.known * 100) / 100 : 'Длина не рассчитана',
+        entry.count + ' шт.; без длины: ' + entry.unknown]);
+    }
+    for (const [name, count] of ferrules) rows.push(['Наконечники НШВИ', name, 'шт.', count, '']);
+    const terminals = new Map();
+    for (const board of M.allBoards(p)) for (const device of board.devices) {
+      const spec = M.catalog.devices[device.part] || {};
+      if (spec.kind !== 'terminal') continue;
+      const key = [spec.brand, spec.name, spec.sku].filter(Boolean).join(' · ');
+      terminals.set(key, (terminals.get(key) || 0) + 1);
+    }
+    for (const [name, count] of terminals) rows.push(['Клеммники', name, 'шт.', count, '']);
+    let bridges = 0;
+    for (const board of M.allBoards(p)) bridges += (board.bridges || []).length;
+    if (bridges) rows.push(['Перемычки', 'Перемычки клеммников', 'шт.', bridges, '']);
+    let endPlates = 0, stops = 0, buses = 0, rails = 0, ducts = 0, extra = new Map();
+    for (const board of M.allBoards(p)) {
+      for (const item of board.mountings || []) {
+        const spec = H ? H.types[item.type] : null;
+        if (/^trEndPlate/.test(item.type)) endPlates++;
+        else if (/^trStop/.test(item.type)) stops++;
+        else if (/^bus/.test(item.type)) buses++;
+        else if (/^dinRail/.test(item.type)) rails++;
+        else if (/^duct/.test(item.type)) ducts++;
+        else {
+          const name = spec ? spec.name : item.type;
+          extra.set(name, (extra.get(name) || 0) + 1);
+        }
+      }
+    }
+    for (const board of M.allBoards(p)) for (const device of board.devices) {
+      const spec = M.catalog.devices[device.part] || {};
+      if (spec.kind === 'busbar') buses++;
+    }
+    if (endPlates) rows.push(['Торцевые пластины', 'Заглушки клеммников', 'шт.', endPlates, '']);
+    if (stops) rows.push(['Ограничители DIN-реек', 'Фиксаторы рейки', 'шт.', stops, '']);
+    if (buses) rows.push(['Шины N и PE', 'Шины и клеммники PE', 'шт.', buses, '']);
+    if (rails) rows.push(['DIN-рейки', 'DIN-рейка 35 мм', 'шт.', rails, '']);
+    if (ducts) rows.push(['Кабельные каналы', 'Каналы', 'шт.', ducts, '']);
+    for (const [name, count] of extra) rows.push(['Дополнительные аксессуары', name, 'шт.', count, '']);
+    const enclosure = M.catalog.enclosures[p.enclosure];
+    rows.push(['Корпус щита', enclosure ? [enclosure.brand, enclosure.name, enclosure.sku].filter(Boolean).join(' · ') : 'Корпус не выбран', 'шт.', 1, '']);
+    let labels = 0;
+    for (const board of M.allBoards(p)) labels += (board.links || []).length * 2 + board.devices.length;
+    rows.push(['Маркировка', 'Этикетки обоих концов и аппаратов', 'шт.', labels, '']);
+    // Технологический запас: процент и резерв на проводник, отдельно от расчётной длины.
+    let known = 0, count = 0, margin = 0, reserve = 0, options = false;
+    for (const board of M.allBoards(p)) {
+      const option = board.wireOptions;
+      if (!option) continue;
+      options = true;
+      margin = Math.max(margin, option.marginPercent);
+      reserve = Math.max(reserve, option.reserveMm);
+      for (const link of board.links || []) {
+        const route = paths.get(link.id);
+        const length = route?.length ?? link.length ?? null;
+        if (length === null) continue;
+        known += length; count++;
+      }
+    }
+    rows.push(['Технологический запас', 'Процент запаса', '%', options ? margin : 'Не задан', 'Настраивается в свойствах щита']);
+    rows.push(['Технологический запас', 'Резерв на проводник', 'мм', options ? reserve : 'Не задан', 'Отдельно от расчётной длины']);
+    rows.push(['Технологический запас', 'Расчётная длина проводников', 'м', known ? Math.round(known * 100) / 100 : 'Длина не рассчитана',
+      'Проводников с длиной: ' + count]);
+    if (known > 0 && options) {
+      rows.push(['Технологический запас', 'Длина с запасом', 'м',
+        Math.round((known * (1 + margin / 100) + reserve / 1000 * count) * 100) / 100, 'Расчёт, не закупка']);
+    }
+    return rows;
+  }
+
   function records(p,routes) {
+    const N = networkModule();
     const enclosure = M.catalog.enclosures[p.enclosure];
     const byId = new Map(p.devices.map(device=>[device.id,device]));
     const paths = new Map(routes.map(route=>[route.id,route]));
@@ -269,6 +477,24 @@ const StudioExports = (() => {
       {name:'Межщитовые линии', widths:[14,30,30,8,22,10,10,10,10,16], rows:boardLinkTable(p)},
       {name:'Монтажные изделия', widths:[12,30,26,40,22,20,10,24,34,50], rows:mountingTable(p)},
       {name:'Монтажные данные', widths:[22,16,14,18,18,16,18,20,24,24,16,26,34,12,40,46,14], rows:mountingData},
+      {name:'Ведомость проводников', widths:[18,14,20,9,20,9,24,10,16,12,14,24,22,22,14,16,12,12,12,12,18,18,50,46],
+        rows:wireSchedule(p,routes)},
+      {name:'Жилы межщитовых кабелей', widths:[10,26,26,10,14,12,24,10,24,24,12,18,18,48],
+        rows:N ? [['Кабель','Откуда','Куда','Жила','Назначение','Сечение, мм²','Цвет','Материал','Тип','Наконечник А','Наконечник Б','Проверка А','Проверка Б','Причина'],
+          ...N.linkCoreRows(p).map(row => [row.tag, row.from, row.to, row.core, row.purposes || '',
+            row.section ?? 'Нет данных', row.color || '', row.material === 'aluminium' ? 'Алюминий' : (row.material ? 'Медь' : 'Нет данных'),
+            row.conductor === 'rigid' ? 'Жёсткий' : row.conductor === 'flexible' ? 'Гибкий' : 'Тип не указан',
+            row.lugFrom ? (M.connections.LUGS[row.lugFrom] || row.lugFrom) : 'Нет данных',
+            row.lugTo ? (M.connections.LUGS[row.lugTo] || row.lugTo) : 'Нет данных',
+            row.fromStatus || 'Нет данных', row.toStatus || 'Нет данных', row.text])]
+          : [['Нет данных о жилах']]},
+      {name:'Шины N и PE', widths:[12,10,16,8,8,8,10,40,14,12,46,22,50],
+        rows:N ? [['Щит','Шина','Артикул','Полюс','Контакт','Занято','Допустимо','Диапазоны сечения','Момент','Зачистка','Источник','Статус','Текст'],
+          ...N.busRows(p).map(row => [row.board, row.tag, row.sku, row.pole, row.pin, row.used, row.limit,
+            row.sectionRules, row.torque, row.strip, row.source, row.status, row.text])]
+          : [['Нет данных о шинах']]},
+      {name:'Материалы', widths:[24,56,8,18,46], rows:materialRows(p,routes)},
+      {name:'Маркировка проводников', widths:[16,14,18,18,20,10], rows:markingRows(p)},
     ];
   }
 
@@ -788,6 +1014,7 @@ const StudioExports = (() => {
 
   function pdf(input,options={}) {
     const p=M.validate(input);
+    const network = networkModule();
     const fonts = options.fonts ? {
       regular: parseFont(options.fonts.regular),
       bold: parseFont(options.fonts.bold ?? options.fonts.regular),
@@ -818,12 +1045,36 @@ const StudioExports = (() => {
         [['Щит',52],['Маркировка',104],['Наименование',222],['Артикул',86],['Кол.',32],['Примечание',210]],
         use(mountingTable(p)).map(row => [row[0], row[1], row[3], row[5], row[6], row[8]]),
         'Заглушки, фиксаторы, шины N/PE, каналы, рейки, сальники и перемычки. Позиции — в единицах эскиза.',fonts) : []),
+      // Жилы межщитовых кабелей, защитная цепь и расходные материалы.
+      ...reportPages(p,'МЕЖЩИТОВЫЕ ЖИЛЫ',
+        [['Кабель',42],['Жила',36],['мм²',38],['Откуда',156],['Куда',156],['Причина',132]],
+        network ? network.linkCoreRows(p).map(row => [row.tag, row.core,
+          row.section === null ? '—' : String(row.section).replace('.', ','), row.from, row.to,
+          (row.status === 'ok' ? 'Совместимо' : row.status === 'mismatch' ? 'Несовместимо' : 'Недостаточно данных') +
+          (row.text ? ': ' + row.text : '')]) : [],
+        'Причины названы с сечением и допустимым диапазоном. Физическая непрерывность проверяется только прибором.', fonts),
+      ...reportPages(p,'ЗАЩИТНАЯ ЦЕПЬ PE',
+        [['Параметр',150],['Значение',420]], network ? [
+          ['Система заземления', network.systemOf(p) || 'Не определена'],
+          ['Правило системы', network.systemInfo(p)?.rule || 'Нет данных'],
+          ['Нормативный источник', network.systemInfo(p)?.source || 'Нет данных'],
+          ['Топологическая связь PE', network.peGraph(p).connected ? 'Связана в модели' : 'Не подтверждена'],
+          ['Физическая непрерывность', 'Не проверена: требуется измерение прибора'],
+          ...network.verdict(p).issues.filter(item => /^pe|earthing|n-pe/.test(item.code))
+            .map(item => [item.code, item.text]),
+        ] : [], 'Топология модели. Приборная проверка не выполнялась.', fonts),
+      ...reportPages(p,'МАТЕРИАЛЫ',
+        [['Категория',120],['Наименование',280],['Ед.',36],['Кол-во',80],['Примечание',120]],
+        use(materialRows(p, options.routes || [])), 'Длины — только по рассчитанным трассам. Отсутствующее значение не подставляется.', fonts),
+      ...reportPages(p,'МАРКИРОВКА ПРОВОДНИКОВ',
+        [['Щит',90],['Провод',80],['Начало',130],['Конец',130],['Источник',110],['Повтор',60]],
+        use(markingRows(p)), 'Ручная маркировка сохраняется при пересчёте.', fonts),
     ],fonts);
   }
 
   return {xlsx,dxf,pdf,
     internals:{writePdf,pdfPage,reportPages,wrap,parseFont,paper,status,drawingPage,panelDrawing,collisionStatus,drawingLabels,
-      mountingItems,mountingTable,statusText}};
+      mountingItems,mountingTable,statusText,wireSchedule,materialRows,markingRows}};
 })();
 
 if (typeof module !== 'undefined') module.exports = StudioExports;
