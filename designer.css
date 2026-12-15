@@ -296,7 +296,7 @@
 .ep-right .inspector{border:0;border-radius:0;background:transparent;padding:0;box-shadow:none;flex:1;overflow:auto}
 .ep-right .inspector>h2{display:none}
 .ep-right .inspector>form,.ep-right .inspector>details{margin:0;border-bottom:1px solid var(--ep-line);padding:9px 0}
-.ep-right .inspector>form:first-of-type{background:var(--ep-panel-2);margin:0;padding:10px;border-radius:8px;border:1px solid var(--ep-line)}
+.ep-right .inspector>form[data-project]{background:var(--ep-panel-2);margin:0;padding:10px;border-radius:8px;border:1px solid var(--ep-line)}
 .ep-right .inspector details>summary{font-size:11.5px;font-weight:650;color:var(--ep-ink);padding:3px 0;list-style:none;display:flex;align-items:center;gap:6px}
 .ep-right .inspector details>summary::before{content:"›";color:var(--ep-faint);font-size:14px;transition:transform .15s}
 .ep-right .inspector details[open]>summary::before{transform:rotate(90deg)}
@@ -495,3 +495,17 @@ body:has(.ep-shell) .manual-fab{display:none}
 @media(prefers-color-scheme:dark){
   .ep-complete{background:#2c3a38}
 }
+
+/* Предпросмотр аппарата и переключатель компоновки */
+.ep-object-head .ep-preview-label{color:var(--ep-accent,#16597c);font-weight:700}
+.ep-object-head .ep-object-passport>summary{cursor:pointer;margin-top:3px;font-size:12px}
+.ep-right .inspector label.ep-comb-toggle{display:flex;align-items:center;gap:8px;font-size:12px}
+.ep-right .inspector .ep-comb-toggle input{width:16px;height:16px;flex:none}
+.ep-comb-hint{margin:0 0 8px}
+.ep-right .inspector .ep-remove-device{color:var(--ep-danger,#a93030)}
+.module.device-preview > g > rect:nth-child(2){stroke:#1374b6;stroke-width:2.5;vector-effect:non-scaling-stroke}
+@media(max-width:1000px){
+  .ep-shell .ep-actions button[data-ep="right"]{display:inline-flex;flex:none;align-items:center;justify-content:center}
+}
+
+.ep-object-hover,.ep-object-current:not([hidden]){display:flex;flex-direction:column;gap:2px}

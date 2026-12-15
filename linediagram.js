@@ -84,6 +84,16 @@ const StudioLine = (() => {
     };
   }
 
+  // Явная точка разделения PEN: подпись ставится у аппарата, который её выполняет.
+  // Точка создаётся только пользователем в панели «Разделение PEN».
+  function penSplitInfo(project, node) {
+    const split = project && project.penSplit;
+    if (!split || !split.at || split.at.deviceId !== node.id) return null;
+    if (split.at.boardId && split.at.boardId !== project.id) return null;
+    const nBar = split.nBar ? (project.devices || []).find(device => device.id === split.nBar.deviceId) : null;
+    return {nTag: nBar ? nBar.tag : '—', declaredBy: split.declaredBy || '', source: split.source || ''};
+  }
+
   // Ручные положения сохраняются, но не создают наложений: подписи и аппараты расходятся.
   function separate(nodes) {
     const list = [...nodes].sort((a,b) => a.y - b.y || a.x - b.x);
@@ -175,6 +185,13 @@ const StudioLine = (() => {
           node.y = y;
           const manual = project.diagram?.[node.id];
           if (manual) { node.x = manual.x; node.y = manual.y; node.manual = true; }
+          const split = penSplitInfo(project, node);
+          if (split) {
+            node.penSplit = split;
+            node.labelWidth = Math.max(node.labelWidth,
+              textWidth('Точка разделения PEN', 10, true),
+              textWidth('PEN → N + PE', 10), textWidth('Шина N: ' + split.nTag, 10)) + 8;
+          }
           nodes.push(node);
           y += node.height + grid.rowGap;
         }
@@ -388,12 +405,18 @@ const StudioLine = (() => {
     const x = node.x + node.width + 9;
     g.append(el('text', { x, y:node.y + 17, class:'ld-tag' }, node.tag),
       el('text', { x, y:node.y + 31, class:'ld-spec' }, [node.label, node.phase].filter(Boolean).join(' · ')));
+    if (node.penSplit) {
+      // Отметка точки разделения: текст, а не выдуманный условный знак.
+      g.append(el('text', { x, y:node.y + 45, class:'ld-split', 'data-pen-split':node.id }, 'Точка разделения PEN'),
+        el('text', { x, y:node.y + 57, class:'ld-spec' }, 'PEN → N + PE'),
+        el('text', { x, y:node.y + 69, class:'ld-spec' }, 'Шина N: ' + node.penSplit.nTag));
+    }
     if (node.kind === 'inlet') {
       g.append(el('text', { x, y:node.y + 45, class:'ld-spec' },
         node.cable.mark + ' ' + node.cable.cores + '×' + String(node.cable.section).replace('.', ',') + ' мм²'));
       g.append(el('text', { x, y:node.y + 57, class:'ld-spec' }, node.system));
     } else if (node.sku) {
-      g.append(el('text', { x, y:node.y + 45, class:'ld-post' }, node.sku));
+      g.append(el('text', { x, y:node.y + (node.penSplit ? 81 : 45), class:'ld-post' }, node.sku));
     }
     return g;
   }
@@ -415,6 +438,7 @@ const StudioLine = (() => {
     .ld-glyph{fill:#1d3444;font-family:Arial,sans-serif;font-weight:bold;font-size:calc(11px * var(--ld-font,1))}
     .ld-wire-label{fill:#1f3d4f;font-family:Arial,sans-serif;font-size:calc(8px * var(--ld-font,1));paint-order:stroke;stroke:#fff;stroke-width:2.4px}
     .ld-post{fill:#7d95a5;font-family:Arial,sans-serif;font-size:calc(9px * var(--ld-font,1))}
+    .ld-split{fill:#8a3b12;font-family:Arial,sans-serif;font-weight:bold;font-size:calc(10px * var(--ld-font,1))}
     .ld-frame{fill:#fff;stroke:#22384a;stroke-width:.5}
     .ld-frame-thin{fill:none;stroke:#22384a;stroke-width:.28}
     .ld-sheet-text{fill:#22384a;font:2.6px Arial,sans-serif}

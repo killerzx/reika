@@ -63,6 +63,11 @@ const H = typeof module === 'undefined' ? StudioHardware : require('./hardware.j
     return [...rows];
   }
 
+  // Это отметка на компоновке, а не электрическая связь или подбор шины.
+  function supportsCombPlan(part) {
+    return ['breaker','rcd','rcbo'].includes(part?.kind) && part.busbar === true;
+  }
+
   function devicesOf(devices,rows) {
     if (!Array.isArray(devices) || devices.length > limits.rows * limits.slots) throw Error('Некорректный список аппаратов.');
     const occupied = rows.map(n => Array(n).fill(false));
@@ -92,6 +97,7 @@ const H = typeof module === 'undefined' ? StudioHardware : require('./hardware.j
         ...(terminals===undefined?{}:{terminals}),
         ...(busSections===undefined?{}:{busSections}),
         ...(busTies===undefined?{}:{busTies}),
+        ...(device.combPlanned===true&&supportsCombPlan(catalog.devices[part])?{combPlanned:true}:{}),
         ...(device.enabled===false?{enabled:false}:{})};
     });
   }
@@ -724,7 +730,7 @@ const H = typeof module === 'undefined' ? StudioHardware : require('./hardware.j
     const board = normalizeBoard({version:2, id:'board-' + number,
       title:patch.title || ('Щит ' + number), designation:patch.designation || ('ЩО-' + number),
       location:patch.location || '', position:patch.position || {x:40 + list.length * 260, y:40},
-      supply:230, enclosure:null, rows:[12,12,12], devices:[], links:[], ...patch});
+      supply:230, enclosure:null, rows:[12,12,12], devices:[], links:[], inlets:[], ...patch});
     return validate({...p, boards:[...list, board]});
   }
 
@@ -1792,7 +1798,7 @@ const H = typeof module === 'undefined' ? StudioHardware : require('./hardware.j
       })}));
   }
 
-  return {catalog,geometry,wireColors,phases,supplyNames,empty,validate,add,move,editDevice,replacePart,remove,connect,disconnect,renameLink,editLink,bom,
+  return {catalog,geometry,wireColors,phases,supplyNames,empty,validate,add,move,editDevice,replacePart,remove,connect,disconnect,renameLink,editLink,bom,supportsCombPlan,
     addMounting,editMounting,removeMounting,moveMounting,fixMountings,setCase,hardware:H,
     placeDevice,alignDevices,setWireRoute,clearWireRoutes,moveWireLabel,resetWireLabel,setWireMark,
     ensureBusbars,addBridge,removeBridge,

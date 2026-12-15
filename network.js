@@ -618,6 +618,14 @@ const StudioNetwork = (() => {
     };
     bar('nBar', 'N', true);
     bar('peBar', 'PE', false);
+    // Разделение PEN выполняют в одном щите: шина N должна быть там же.
+    for (const key of ['nBar', 'peBar']) {
+      const point = split[key];
+      if (!point) continue;
+      const pointBoard = point.boardId || point.board;
+      if (pointBoard && pointBoard !== board.id) out.push({code:'pen-split-board', level:'critical', board:name,
+        text:'Шина ' + (key === 'nBar' ? 'N' : 'PE') + ' после разделения PEN должна быть в том же щите ' + name + '.'});
+    }
     if (!split.declaredBy || !split.source) out.push({code:'pen-split-unconfirmed', level:'warning', board:name,
       text:'Точка разделения PEN не подтверждена: укажите исполнителя и нормативный источник.'});
     // Повторное объединение N и PE после разделения запрещено.

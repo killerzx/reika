@@ -86,12 +86,12 @@ const StudioExports = (() => {
   }
 
   function multiModule() {
-    try { return typeof module === 'undefined' ? (globalThis.StudioMulti || null) : require('./multi.js'); }
+    try { return typeof module === 'undefined' ? (typeof StudioMulti !== 'undefined' ? StudioMulti : null) : require('./multi.js'); }
     catch { return null; }
   }
 
   function networkModule() {
-    try { return typeof module === 'undefined' ? (globalThis.StudioNetwork || null) : require('./network.js'); }
+    try { return typeof module === 'undefined' ? (typeof StudioNetwork !== 'undefined' ? StudioNetwork : null) : require('./network.js'); }
     catch { return null; }
   }
 
@@ -932,7 +932,7 @@ const StudioExports = (() => {
     label(paper.margin,68,11,projectTitle);
     label(paper.margin,84,8,'ЭСКИЗ · НЕ ДЛЯ МОНТАЖА',{bold:true,color:'0.71 0.22 0.11'});
     line(paper.margin,97,paper.width-paper.margin,97,{color:'0.58 0.65 0.63'});
-    return {commands,line,label,measure,fillRect};
+    return {title,projectTitle,commands,line,label,measure,fillRect};
   }
 
   const drawingLabels = Object.freeze({layout:'КОМПОНОВКА ЩИТА',topology:'ТОПОЛОГИЯ · ЭСКИЗ'});

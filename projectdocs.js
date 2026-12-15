@@ -155,6 +155,16 @@ const StudioDocs = (() => {
       page.label(x, y - 2, Math.max(4, 9 * k), node.tag, {bold:true});
       page.label(x, y + h + 7, Math.max(3.4, 7 * k), [node.rating, node.phase].filter(Boolean).join(' · '));
       if (node.sku && k > .55) page.label(x + w + 3, y + h + 7, Math.max(3, 6 * k), node.sku, {color:'0.45 0.55 0.6'});
+      // Явная точка разделения PEN: отметка у аппарата, который её выполняет.
+      const split = board.penSplit;
+      if (split && split.at && split.at.deviceId === node.id &&
+        (!split.at.boardId || split.at.boardId === board.id)) {
+        const nBar = (board.devices || []).find(device => split.nBar && device.id === split.nBar.deviceId);
+        const size = Math.max(3.4, 7 * k);
+        page.label(x + w + 3, y + h + 18, size, 'Точка разделения PEN', {bold:true, color:'0.54 0.23 0.07'});
+        page.label(x + w + 3, y + h + 28, size, 'PEN → N + PE', {color:'0.25 0.35 0.4'});
+        page.label(x + w + 3, y + h + 38, size, 'Шина N: ' + (nBar ? nBar.tag : '—'), {color:'0.25 0.35 0.4'});
+      }
     }
     if (options.connections) {
       for (const link of board.links) {

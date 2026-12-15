@@ -1133,25 +1133,51 @@ const StudioDesigner = (() => {
     nodes.docs.body.replaceChildren(box);
   }
 
+  // Наведение меняет только карточку, не выбранный объект, форму или проект.
+  function updateObjectHead(root, project, preview) {
+    const objectHead = root.querySelector('.ep-object-head');
+    if (!objectHead || !state.api) return;
+    const transient = objectHead.querySelector('.ep-object-hover');
+    const current = objectHead.querySelector('.ep-object-current');
+    if (preview) {
+      const part = model()?.catalog.devices[preview.part] || {};
+      const box = transient || h('div','ep-object-hover');
+      box.replaceChildren(h('span','ep-preview-label','Предпросмотр аппарата'),
+        h('b','',preview.tag+' · '+preview.label),
+        h('span','',[part.brand,part.sku,part.rating].filter(Boolean).join(' · ') || part.name || 'Нет данных'),
+        h('span','',part.width ? part.width+' мод. · Рейка '+(preview.row+1) : 'Рейка '+(preview.row+1)));
+      if (current) current.hidden = true;
+      if (!transient) objectHead.prepend(box);
+      return;
+    }
+    transient?.remove();
+    if (current) current.hidden = false;
+    if (preview===null) return;
+    const selected = state.api.selected?.();
+    const box = h('div','ep-object-current');
+    if (selected) {
+      const part = model().catalog.devices[selected.part] || {};
+      const head = h('div','ep-object');
+      head.append(h('b','',selected.tag || 'Аппарат'), h('span','',[part.brand,part.sku,part.rating].filter(Boolean).join(' · ') || part.name || ''));
+      const more = h('details','ep-object-passport');
+      more.open = current?.dataset.selectedDevice===selected.id && (current.querySelector('.ep-object-passport')?.open ?? false);
+      more.append(h('summary','','Паспорт и подключения'),propertyCard(selected,project));
+      box.dataset.selectedDevice = selected.id;
+      box.append(head,more);
+    } else {
+      const supply = project?.supply ? (model().supplyNames[project.supply] || project.supply + ' В') : 'сеть не указана';
+      box.append(h('b','',project?.title || 'Щит'), h('span','', (project?.rows || []).join(' × ') + ' мест · ' + supply));
+    }
+    objectHead.replaceChildren(box);
+  }
+
   // ---------- Обновление после render() ----------
   function update(root, project) {
     if (!state.api) return;
     state.project = project;
     const nodes = state.nodes;
     if (!nodes) return;
-    const objectHead = nodes && root.querySelector('.ep-object-head');
-    if (objectHead) {
-      const selected = state.api.selected?.();
-      if (selected) {
-        const part = model().catalog.devices[selected.part] || {};
-        const head = h('div','ep-object');
-        head.append(h('b','',selected.tag || 'Аппарат'), h('span','',[part.brand, part.sku, part.rating].filter(Boolean).join(' · ') || part.name || ''));
-        objectHead.replaceChildren(head, propertyCard(selected, project));
-      } else {
-        const supply = project?.supply ? (model().supplyNames[project.supply] || project.supply + ' В') : 'сеть не указана';
-        objectHead.replaceChildren(h('b','',project?.title || 'Щит'), h('span','', (project?.rows || []).join(' × ') + ' мест · ' + supply));
-      }
-    }
+    updateObjectHead(root,project);
     if (state.tab === 'supply') renderSupply(root);
     if (state.tab === 'docs') renderDocs(root);
     if (state.tab === 'loads') renderLoads(root);
@@ -1390,6 +1416,8 @@ const StudioDesigner = (() => {
         });
         const nSelect = h('select');
         for (const board of M.allBoards(project)) {
+          // Шина N должна быть в том же щите, где выполняют разделение PEN.
+          if (board.id !== candidates[0].board.id) continue;
           for (const device of board.devices) {
             if ((M.catalog.devices[device.part] || {}).kind !== 'busbar' || N.poleOf(device.part) !== 'N') continue;
             const option = h('option','',board.designation + ' · ' + device.tag);
@@ -1442,5 +1470,19 @@ const StudioDesigner = (() => {
     tools.append(extra);
   }
 
-  return {chrome, panels, update, showTab, state};
+  // Одна кнопка — одно действие: дубли в меню «⋯» убираются после привязки
+  // обработчиков, иначе экранный диктор и тесты видят две кнопки «Сохранить».
+  function dedupe(root) {
+    const top = root.querySelector('.ep-top');
+    if (!top) return;
+    for (const act of ['new', 'import', 'save', 'undo', 'redo']) {
+      const all = top.querySelectorAll('[data-act="' + act + '"]');
+      if (all.length < 2) continue;
+      const fresh = all[0], old = all[1];
+      if (old.onclick) fresh.onclick = old.onclick;
+      old.remove();
+    }
+  }
+
+  return {chrome, panels, update, updateObjectHead, dedupe, showTab, state};
 })();
