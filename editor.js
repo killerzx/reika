@@ -207,7 +207,10 @@ const RailEditor = (() => {
       <div class="group between"><h2>Журнал соединений</h2><button data-act="wire-csv">Скачать журнал CSV</button></div><p data-wire-check role="status"></p><div data-links></div></section>`;
     if(options.notice) root.prepend(html('p',options.notice,'eyebrow'));
     // Окно экспорта живёт в body: верхнюю панель редактор собирает заново.
+    // При повторном входе в редактор старое окно удаляется, дубликатов не остаётся.
+    let exportDialog;
     (function(){
+      for(const node of document.querySelectorAll('[data-export-dialog]')) node.remove();
       const dialog=document.createElement('dialog');
       dialog.className='catalog-dialog ep-export-dialog';
       dialog.setAttribute('data-export-dialog','');
@@ -232,6 +235,7 @@ const RailEditor = (() => {
         '<button type="button" data-export="labels">Маркировка</button></fieldset>'+
         '</div></form>';
       document.body.append(dialog);
+      exportDialog=dialog;
     })();
     if (typeof StudioDesigner !== 'undefined') StudioDesigner.chrome(root);
     const q = key => root.querySelector('[data-'+key+']');
@@ -2149,8 +2153,7 @@ const RailEditor = (() => {
     action('redo').onclick=()=>{history=M.redo(history);status('Действие повторено.');render();};
     action('save').onclick=store;
     // Отдельная кнопка «Экспорт»: выбор результата в одном окне, без вложенных меню.
-    action('export').onclick=()=>{ document.querySelector('[data-export-dialog]').showModal(); };
-    const exportDialog=document.querySelector('[data-export-dialog]');
+    action('export').onclick=()=>{ exportDialog.showModal(); };
     const clickAct=name=>{ const button=root.querySelector('[data-act="'+name+'"]'); if(button)button.click(); };
     exportDialog.addEventListener('click',e=>{
       const button=e.target.closest('[data-export]');
