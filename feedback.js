@@ -157,7 +157,8 @@ const StudioFeedback = (() => {
       ui.foot.append(link, close); ui.dialog.showModal(); return;
     }
 
-    const form = el('form'); form.style.cssText = 'display:grid;gap:10px';
+    const form = el('form'); form.id = 'reika-feedback-form';
+    form.style.cssText = 'display:grid;gap:10px';
     body.append(el('p', 'ep-note', meta.text), form);
     const category = el('select');
     for (const item of (meta.meta?.categories || [])) if (meta.categories.includes(item.key)) category.append(new Option(item.title, item.key));
@@ -220,12 +221,14 @@ const StudioFeedback = (() => {
     const toggleRepro = () => {
       const need = (meta.meta?.categories || []).find(item => item.key === category.value)?.repro !== false;
       repro.hidden = !need;
+      repro.style.display = need ? 'grid' : 'none';
       steps.required = category.value === 'bug' || category.value === 'calc' || category.value === 'scheme';
     };
     category.onchange = toggleRepro; toggleRepro();
 
     const status = el('p', 'ep-note'); status.setAttribute('role', 'status');
     const submit = el('button', 'primary', 'Отправить обращение'); submit.type = 'submit';
+    submit.setAttribute('form', form.id);
     ui.foot.append(submit);
     body.append(status);
 

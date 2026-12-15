@@ -1307,11 +1307,16 @@ const StudioDesigner = (() => {
       ? 'Топологическая связь PE в модели есть. Физическая непрерывность прибором не проверялась.'
       : 'Топологическая связь PE не подтверждена: есть разрыв или жилы не определены.'));
     const list = h('ul','ep-issues');
-    const issues = N.verdict(project).issues.filter(item => /^pe|earthing|n-pe|core|bus|pen/.test(item.code));
+    // Сначала критичные замечания: иначе ошибки тонут среди «нет данных».
+    const rank = {critical:0, warning:1};
+    const issues = N.verdict(project).issues
+      .filter(item => /^pe|earthing|n-pe|core|bus|pen/.test(item.code))
+      .sort((a,b) => (rank[a.level] ?? 2) - (rank[b.level] ?? 2));
     for (const issue of issues.slice(0, 12)) {
       const li = h('li','', (issue.level === 'critical' ? 'Критично: ' : 'Замечание: ') + issue.text);
       list.append(li);
     }
+    if (issues.length > 12) list.append(h('li','','Ещё замечаний: ' + (issues.length - 12) + ' (сначала показаны критичные).'));
     if (!issues.length) list.append(h('li','','Ошибок защитной цепи не найдено.'));
     checkCard.append(list); body.append(checkCard);
 
