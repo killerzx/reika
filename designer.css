@@ -61,6 +61,8 @@
   --ep-ok-soft:#12291d;
   --ep-shadow:0 1px 2px rgba(0,0,0,.4),0 12px 32px rgba(0,0,0,.35);
 }
+.ep-shell[data-theme=dark] button.primary,.ep-shell[data-theme=dark] .primary{color:#062a2e}
+.ep-shell[data-theme=dark] button.primary:hover{color:#062a2e}
 .ep-shell *{box-sizing:border-box}
 .ep-shell [hidden]{display:none!important}
 .ep-shell button,.ep-shell .button{
@@ -414,10 +416,13 @@ body:has(.ep-shell) .editor{min-height:0}
   .ep-project{flex:0 1 220px;max-width:220px}
   .ep-actions button{padding:0 6px;font-size:12px}
 }
+@media(max-width:1360px){
+  .ep-actions .hide-sm{display:none}
+}
 @media(max-width:1240px){
   .ep-shell{--ep-left:262px;--ep-right:280px}
   .ep-actions .label{display:none}
-  .ep-actions .hide-md,.ep-actions .hide-sm{display:none}
+  .ep-actions .hide-md{display:none}
 }
 @media(min-width:761px) and (max-width:1000px){
   /* Планшет: действия переносятся на вторую строку, кнопки не обрезаются. */
