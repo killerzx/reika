@@ -122,6 +122,7 @@ const StudioDesigner = (() => {
       mk('Шаблоны', {ep:'templates'}, 'Готовые шаблоны щитов', 'hide-sm'),
       mk('Пакет', {ep:'package'}, 'Собрать комплект документов для клиента', 'hide-sm'),
       mk('Ссылка', {ep:'share'}, 'Ссылка доступа к проекту', 'hide-sm'),
+      actButton('Экспорт', 'export', 'Экспорт документации'),
       actButton('DXF', 'dxf', 'Экспорт эскиза DXF', 'hide-sm'),
       mk('Мануал', {ep:'manual'}, 'Руководство пользователя (F1)', 'hide-sm'),
     );
@@ -1142,10 +1143,16 @@ const StudioDesigner = (() => {
     if (preview) {
       const part = model()?.catalog.devices[preview.part] || {};
       const box = transient || h('div','ep-object-hover');
-      box.replaceChildren(h('span','ep-preview-label','Предпросмотр аппарата'),
+      const head = h('div','ep-object-hover-head');
+      head.append(h('span','ep-preview-label','Предпросмотр аппарата'),
         h('b','',preview.tag+' · '+preview.label),
         h('span','',[part.brand,part.sku,part.rating].filter(Boolean).join(' · ') || part.name || 'Нет данных'),
         h('span','',part.width ? part.width+' мод. · Рейка '+(preview.row+1) : 'Рейка '+(preview.row+1)));
+      const more = h('details','ep-object-passport');
+      more.open = true;
+      more.append(h('summary','','Характеристики, подключения и замечания'),propertyCard(preview,project));
+      box.replaceChildren(head,more);
+      box.dataset.previewDevice = preview.id;
       if (current) current.hidden = true;
       if (!transient) objectHead.prepend(box);
       return;
@@ -1475,7 +1482,7 @@ const StudioDesigner = (() => {
   function dedupe(root) {
     const top = root.querySelector('.ep-top');
     if (!top) return;
-    for (const act of ['new', 'import', 'save', 'undo', 'redo']) {
+    for (const act of ['new', 'import', 'save', 'undo', 'redo', 'dxf']) {
       const all = top.querySelectorAll('[data-act="' + act + '"]');
       if (all.length < 2) continue;
       const fresh = all[0], old = all[1];

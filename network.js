@@ -558,6 +558,25 @@ const StudioNetwork = (() => {
         out.push({code:'tns-pen', level:'critical', link:link.tag,
           text:'Кабель ' + link.tag + ': PEN не применяется в системе TN-S.', source:info.source});
       }
+      // N и PEN в одном кабеле дают второй путь рабочего нуля.
+      if (present.has('N') && present.has('PEN')) {
+        out.push({code:'link-n-pen-duplicate', level:'critical', board:'', link:link.tag,
+          text:'Кабель ' + link.tag + ': N и PEN в одном кабеле. До разделения PEN идёт только PEN, после разделения — N и PE.',
+          source:info.source});
+      }
+    }
+    // PEN после точки разделения: защитный и рабочий проводники уже разделены.
+    const split = p.penSplit && typeof p.penSplit === 'object' ? p.penSplit : null;
+    const splitBoard = split && split.at ? (split.at.boardId || split.at.board) : null;
+    if (splitBoard) {
+      for (const link of p.boardLinks || []) {
+        const target = link.to && link.to.board;
+        if (!target || target === splitBoard) continue;
+        if (!(link.cores || []).some(core => core.name === 'PEN')) continue;
+        out.push({code:'pen-after-split', level:'critical', board:'', link:link.tag,
+          text:'Кабель ' + link.tag + ': PEN приходит в щит после точки разделения. Дальше идут N и PE раздельно.',
+          source:info.source});
+      }
     }
     return out;
   }

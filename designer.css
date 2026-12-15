@@ -509,3 +509,14 @@ body:has(.ep-shell) .manual-fab{display:none}
 }
 
 .ep-object-hover,.ep-object-current:not([hidden]){display:flex;flex-direction:column;gap:2px}
+
+/* Наведение на аппарат: карточка характеристик и подсветка связей. */
+.ep-object-hover{max-height:60vh;overflow:auto}
+.ep-object-hover-head{display:flex;flex-direction:column;gap:2px}
+.wire-hit.preview-linked,.wire-path.preview-linked{stroke:#e5a325;stroke-width:4}
+.terminal-port.preview-port{fill:#e5a325;stroke:#e5a325;stroke-width:2}
+
+.ep-export-dialog{max-width:min(720px,96vw)}
+.ep-export-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:12px}
+.ep-export-grid fieldset{display:flex;flex-direction:column;gap:6px;border:1px solid #d6dde5;border-radius:8px;padding:10px}
+.ep-export-grid legend{font-weight:600;padding:0 4px}
