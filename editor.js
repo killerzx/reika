@@ -2430,16 +2430,17 @@ const RailEditor = (() => {
     }
     canvas.addEventListener('wheel',e=>{e.preventDefault();zoomAt(point(e),Math.exp(-Math.max(-160,Math.min(e.deltaY,160))*.002));},{passive:false});
     const moduleAt=node=>node?.closest?.('.module[data-id]');
+    const previewMode=()=>mode==='layout'||mode==='wiring';
     canvas.addEventListener('pointerover',e=>{
-      if(mode==='layout'&&!drag&&e.pointerType!=='touch') setDevicePreview(moduleAt(e.target)||undefined);
+      if(previewMode()&&!drag&&e.pointerType!=='touch') setDevicePreview(moduleAt(e.target)||undefined);
     });
     canvas.addEventListener('pointerout',e=>{
-      if(mode==='layout'&&!drag&&e.pointerType!=='touch'&&moduleAt(e.target)===previewItem)
+      if(previewMode()&&!drag&&e.pointerType!=='touch'&&moduleAt(e.target)===previewItem)
         setDevicePreview(moduleAt(e.relatedTarget)||undefined);
     });
     canvas.addEventListener('pointerleave',()=>setDevicePreview());
     canvas.addEventListener('focusin',e=>{
-      if(mode==='layout'&&!drag&&e.target.matches(':focus-visible'))
+      if(previewMode()&&!drag&&e.target.matches(':focus-visible'))
         setDevicePreview(moduleAt(e.target)||undefined);
     });
     canvas.addEventListener('focusout',e=>{

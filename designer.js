@@ -1307,7 +1307,7 @@ const StudioDesigner = (() => {
       ? 'Топологическая связь PE в модели есть. Физическая непрерывность прибором не проверялась.'
       : 'Топологическая связь PE не подтверждена: есть разрыв или жилы не определены.'));
     const list = h('ul','ep-issues');
-    const issues = N.verdict(project).issues.filter(item => /^pe|earthing|n-pe|core|bus/.test(item.code));
+    const issues = N.verdict(project).issues.filter(item => /^pe|earthing|n-pe|core|bus|pen/.test(item.code));
     for (const issue of issues.slice(0, 12)) {
       const li = h('li','', (issue.level === 'critical' ? 'Критично: ' : 'Замечание: ') + issue.text);
       list.append(li);

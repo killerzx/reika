@@ -419,6 +419,13 @@ body:has(.ep-shell) .editor{min-height:0}
   .ep-actions .label{display:none}
   .ep-actions .hide-md,.ep-actions .hide-sm{display:none}
 }
+@media(min-width:761px) and (max-width:1000px){
+  /* Планшет: действия переносятся на вторую строку, кнопки не обрезаются. */
+  .ep-top{flex-wrap:wrap;height:auto;min-height:var(--ep-top);padding:4px 10px;row-gap:4px}
+  .ep-project{flex:1 1 auto;max-width:240px}
+  .ep-tools{margin-left:auto}
+  .ep-actions{flex:1 1 100%;order:3;overflow:visible;flex-wrap:wrap;justify-content:flex-start}
+}
 @media(max-width:1000px){
   .ep-right{display:none}
   .ep-body{grid-template-columns:var(--ep-left) minmax(0,1fr)}
