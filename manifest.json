@@ -1,14 +1,14 @@
 {
  "version": {
-  "build": "20261215-1000",
-  "commit": "344adf3",
+  "build": "20261215-1100",
+  "commit": "2b0a91f",
   "branch": "main",
-  "dirty": true,
-  "date": "2026-12-15T07:31:25.044Z",
+  "dirty": false,
+  "date": "2026-12-15T10:45:32.571Z",
   "catalogVersion": "v1 · 2026-12-10 · 4138 артикулов",
   "catalogHash": "52a0b970ba92",
   "manualVersion": 12,
-  "manualHash": "b45d0695db36",
+  "manualHash": "6c306d3f08b9",
   "node": "v26.12.1"
  },
  "files": [
@@ -30,7 +30,7 @@
   {
    "path": "catalog/index.html",
    "bytes": 3333,
-   "sha256": "16d2458cc4a8"
+   "sha256": "ed7ff9f1c72d"
   },
   {
    "path": "catpanel.js",
@@ -55,32 +55,32 @@
   {
    "path": "demo/apartment/index.html",
    "bytes": 3333,
-   "sha256": "16d2458cc4a8"
+   "sha256": "ed7ff9f1c72d"
   },
   {
    "path": "demo/house/index.html",
    "bytes": 3333,
-   "sha256": "16d2458cc4a8"
+   "sha256": "ed7ff9f1c72d"
   },
   {
    "path": "demo/index.html",
    "bytes": 3333,
-   "sha256": "16d2458cc4a8"
+   "sha256": "ed7ff9f1c72d"
   },
   {
    "path": "demo/multi/index.html",
    "bytes": 3333,
-   "sha256": "16d2458cc4a8"
+   "sha256": "ed7ff9f1c72d"
   },
   {
    "path": "demo/office/index.html",
    "bytes": 3333,
-   "sha256": "16d2458cc4a8"
+   "sha256": "ed7ff9f1c72d"
   },
   {
    "path": "demo/workshop/index.html",
    "bytes": 3333,
-   "sha256": "16d2458cc4a8"
+   "sha256": "ed7ff9f1c72d"
   },
   {
    "path": "designer.css",
@@ -95,7 +95,7 @@
   {
    "path": "docs/index.html",
    "bytes": 3333,
-   "sha256": "16d2458cc4a8"
+   "sha256": "ed7ff9f1c72d"
   },
   {
    "path": "ductroute.js",
@@ -145,7 +145,7 @@
   {
    "path": "index.html",
    "bytes": 3318,
-   "sha256": "b82cf55ff89d"
+   "sha256": "7e621f922132"
   },
   {
    "path": "inlet.js",
@@ -165,17 +165,17 @@
   {
    "path": "local/index.html",
    "bytes": 3333,
-   "sha256": "16d2458cc4a8"
+   "sha256": "ed7ff9f1c72d"
   },
   {
    "path": "manual/data.js",
    "bytes": 122999,
-   "sha256": "b45d0695db36"
+   "sha256": "6c306d3f08b9"
   },
   {
    "path": "manual/index.html",
    "bytes": 1746,
-   "sha256": "ceb4bd556f29"
+   "sha256": "c92aa646e47b"
   },
   {
    "path": "manual/manual.css",
@@ -190,7 +190,7 @@
   {
    "path": "manual/reika-manual.pdf",
    "bytes": 3521820,
-   "sha256": "bf389add454e"
+   "sha256": "9677f8423655"
   },
   {
    "path": "manual/shots/catalog.png",
@@ -285,7 +285,7 @@
   {
    "path": "pricing/index.html",
    "bytes": 3333,
-   "sha256": "16d2458cc4a8"
+   "sha256": "ed7ff9f1c72d"
   },
   {
    "path": "projectdocs.js",
