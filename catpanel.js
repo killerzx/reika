@@ -3,7 +3,7 @@
 // виртуальный список, отложенные изображения, карточка изделия, избранное,
 // недавние, ручное заполнение габаритов и быстрая замена выбранного аппарата.
 // Каталог загружается отдельным файлом только при первом открытии, чтобы старт
-// редактора не зависел от 4138 позиций.
+// редактора не зависел от размера каталога.
 const StudioCatPanel = (() => {
   const DATA_URL = 'data/se-catalog.js';
   const FAV_KEY = 'reika-cat-fav';
@@ -63,7 +63,7 @@ const StudioCatPanel = (() => {
     if (loading) return loading;
     loading = new Promise((resolve, reject) => {
       const script = document.createElement('script');
-      script.src = DATA_URL + '?v=' + (document.querySelector('meta[name="reika-build"]')?.content || '');
+      script.src = DATA_URL + '?v=' + (window.REIKA_CATALOG_HASH || document.querySelector('meta[name="reika-build"]')?.content || '');
       script.onload = () => {
         data = window.REIKA_SE_CATALOG;
         if (!data || !Array.isArray(data.items)) { reject(Error('Файл каталога пуст.')); return; }
@@ -531,7 +531,7 @@ const StudioCatPanel = (() => {
     const list = el('dl');
     const done = completenessOf(item);
     const rows = [['Тип', KIND_TITLES[item[3]] || item[3]], ['Номинал', ratingOf(item) || '—'],
-      ['Полюса', item[7] || '—'], ['Модулей', (item[11] || 1) + ' — условно'], ['Серия', item[12] || '—'],
+      ['Полюса', item[7] || '—'], ['Модулей', (item[11] || 1) + (item[14]?.moduleWidthSource === 'manufacturer-table' ? ' — по каталогу производителя' : ' — условно')], ['Серия', item[12] || '—'],
       ['Полнота данных', done.have + ' из ' + done.all + ' · ' + done.percent + ' %']];
     for (const [term, value] of rows) list.append(el('dt', {}, term), el('dd', {}, String(value)));
     nodes.push(list);
@@ -541,7 +541,9 @@ const StudioCatPanel = (() => {
     if (!params[item[0]]?.note) {
       const note = el('div', {class:'catx-note'});
       note.append(el('b', {}, 'Габариты и контакты не подтверждены'),
-        el('span', {}, 'Магазин даёт только название, артикул и фото. Заполните ширину, высоту, глубину и число контактов по паспорту Schneider Electric. Без этого аппарат ставится условно и помечается в спецификации.'));
+        el('span', {}, item[14]?.moduleWidthSource === 'manufacturer-table'
+          ? 'Число модулей сверено с каталогом производителя. Точные габариты, схема контактов и данные клемм требуют паспорта артикула.'
+          : 'Магазин даёт только название, артикул и фото. Заполните ширину, высоту, глубину и число контактов по паспорту Schneider Electric. Без этого аппарат ставится условно и помечается в спецификации.'));
       nodes.push(note);
     }
     const form = el('form');
@@ -608,7 +610,7 @@ const StudioCatPanel = (() => {
       nodes.push(ul, el('p', {class:'fine'}, 'Аксессуары ставятся на физической компоновке: открытая библиотека монтажных элементов → категория.'));
     }
     if (item[13]) {
-      const link = el('a', {href:absolute(SITE, item[13]), target:'_blank', rel:'noopener noreferrer'}, 'Карточка на сайте магазина');
+      const link = el('a', {href:absolute(SITE, item[13]), target:'_blank', rel:'noopener noreferrer'}, item[14]?.moduleWidthSource === 'manufacturer-table' ? 'Каталог производителя (PDF)' : 'Карточка на сайте магазина');
       nodes.push(el('p', {class:'fine'}, link));
     }
     ui.card.replaceChildren(...nodes);

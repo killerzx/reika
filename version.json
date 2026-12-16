@@ -1,12 +1,12 @@
 {
- "build": "20261215-1825",
- "commit": "2babc8a",
- "branch": "HEAD",
+ "build": "20261216-2300",
+ "commit": "b7ad86d",
+ "branch": "release/schneider-rp000003",
  "dirty": false,
- "date": "2026-12-15T15:23:15.190Z",
- "catalogVersion": "v1 · 2026-12-10 · 4138 артикулов",
- "catalogHash": "52a0b970ba92",
+ "date": "2026-12-16T19:59:10.932Z",
+ "catalogVersion": "v2 · 2026-12-16 · 4493 артикулов",
+ "catalogHash": "0ba79d7e5dfc",
  "manualVersion": 12,
- "manualHash": "221c8cee04ef",
+ "manualHash": "a3a431c4b315",
  "node": "v26.12.1"
 }
