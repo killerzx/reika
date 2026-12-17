@@ -35,8 +35,8 @@ const RailEditor = (() => {
       <details class="export-menu" data-act="share-menu"><summary>Ссылка</summary><div class="menu-body" data-share></div></details><button data-act="print">Печать / PDF</button><button class="primary" data-act="save">Сохранить</button></div></div>
       <p class="editor-status" role="status" data-status></p>
       <p class="safety-bar" role="alert" data-safety hidden></p>
-      <div class="editor-grid"><aside class="editor-side"><div class="ep-lib-search"><input data-filter aria-label="Поиск оборудования" placeholder="Поиск: артикул, серия, номинал"></div><div class="ep-lib-row"><select data-brand aria-label="Производитель"><option value="">Все производители</option></select><button data-act="full-catalog" type="button" class="icon" title="Полный каталог Schneider Electric">☰</button></div><div class="ep-chips" data-chips><button type="button" class="ep-chip" data-cat="all" aria-pressed="true">Все</button><button type="button" class="ep-chip" data-cat="breaker" aria-pressed="false">Автоматы</button><button type="button" class="ep-chip" data-cat="rcd" aria-pressed="false">УЗО и дифавтоматы</button><button type="button" class="ep-chip" data-cat="contactor" aria-pressed="false">Контакторы и реле</button><button type="button" class="ep-chip" data-cat="terminal" aria-pressed="false">Клеммники</button><button type="button" class="ep-chip" data-cat="busbar" aria-pressed="false">Шины</button><button type="button" class="ep-chip" data-cat="meter" aria-pressed="false">Счётчики</button></div><div class="ep-lib-tabs"><button type="button" class="ep-lib-tab" data-lib-tab="all" aria-pressed="true">Все</button><button type="button" class="ep-lib-tab" data-lib-tab="fav" aria-pressed="false">★ Избранное</button><button type="button" class="ep-lib-tab" data-lib-tab="recent" aria-pressed="false">Недавние</button></div><div data-parts class="parts ep-cards"></div>      <div class="group list-pages" data-part-pages></div><div class="ep-lib-foot"><button data-act="catalog" type="button">Открыть каталог…</button></div></aside>
-      <dialog data-catalog class="catalog-dialog"><form method="dialog"><div class="group between"><h2>Каталог оборудования</h2><button value="close">Закрыть</button></div>
+      <div class="editor-grid"><aside class="editor-side"><div class="ep-lib-search"><input data-filter aria-label="Поиск оборудования" placeholder="Поиск: артикул, серия, номинал"></div><div class="ep-lib-row"><select data-brand aria-label="Производитель"><option value="">Все производители</option></select><button data-act="full-catalog" type="button" class="ep-schneider" title="Полный каталог Schneider Electric">Полный каталог Schneider</button></div><div class="ep-chips" data-chips><button type="button" class="ep-chip" data-cat="all" aria-pressed="true">Все</button><button type="button" class="ep-chip" data-cat="breaker" aria-pressed="false">Автоматы</button><button type="button" class="ep-chip" data-cat="rcd" aria-pressed="false">УЗО и дифавтоматы</button><button type="button" class="ep-chip" data-cat="contactor" aria-pressed="false">Контакторы и реле</button><button type="button" class="ep-chip" data-cat="terminal" aria-pressed="false">Клеммники</button><button type="button" class="ep-chip" data-cat="busbar" aria-pressed="false">Шины</button><button type="button" class="ep-chip" data-cat="meter" aria-pressed="false">Счётчики</button></div><div class="ep-lib-tabs"><button type="button" class="ep-lib-tab" data-lib-tab="all" aria-pressed="true">Все</button><button type="button" class="ep-lib-tab" data-lib-tab="fav" aria-pressed="false">★ Избранное</button><button type="button" class="ep-lib-tab" data-lib-tab="recent" aria-pressed="false">Недавние</button></div><div data-parts class="parts ep-cards"></div>      <div class="group list-pages" data-part-pages></div><div class="ep-lib-foot"><button data-act="catalog" type="button">Открыть каталог…</button></div></aside>
+      <dialog data-catalog class="catalog-dialog"><form method="dialog"><div class="group between"><h2>Каталог оборудования</h2><button value="close">Закрыть</button></div><p><button type="button" data-act="catalog-schneider">Полный каталог Schneider Electric</button></p>
       <div class="catalog-filters"><label>Производитель<select name="brand"></select></label><label>Тип<select name="kind"></select></label><button type="button" data-act="catalog-import">Импорт своего оборудования…</button><input type="file" accept="application/json,.json" data-user-parts hidden aria-label="Файл оборудования">
       <label>Полюса<select name="poles"></select></label><label>Ток, А<select name="current"></select></label>
       <label>Поиск<input name="query" placeholder="Серия, модель, артикул"></label></div>
@@ -1905,19 +1905,34 @@ const RailEditor = (() => {
     }
     action('catalog').onclick=()=>{prepareCatalog();renderCatalog();q('catalog').showModal();};
     // Полный каталог Schneider Electric: отдельное окно, отдельный файл данных.
-    action('full-catalog').onclick=()=>{
+    const fullCatalogButton=action('full-catalog');
+    async function openFullSchneider(){
       if (typeof StudioCatPanel==='undefined'){status('Модуль каталога не загружен.');return;}
-      StudioCatPanel.open({
-        add:key=>{ try { commit(pr=>M.add(pr,key,newId()),'Аппарат добавлен из каталога Schneider Electric.'); }
-          catch(error) { status(error.message); } },
-        replace:key=>{ try {
-          if(!selected) return status('Сначала выберите аппарат на плане или в спецификации.');
-          commit(pr=>M.replacePart(pr,selected,key),'Модель заменена. Маркировка сохранена.');
-        } catch(error) { status(error.message); } },
-        selection:()=>project().devices.find(device=>device.id===selected)||null,
-        closed:()=>{ render(); listParts(); },
-      }).catch(error=>status(error.message));
-    };
+      if (fullCatalogButton.disabled) return;
+      fullCatalogButton.disabled=true;
+      fullCatalogButton.textContent='Загружаю Schneider…';
+      status('Загрузка полного каталога Schneider Electric…');
+      try {
+        await StudioCatPanel.open({
+          canOpen:()=>root.isConnected,
+          add:key=>{ try { commit(pr=>M.add(pr,key,newId()),'Аппарат добавлен из каталога Schneider Electric.'); }
+            catch(error) { status(error.message); } },
+          replace:key=>{ try {
+            if(!selected) return status('Сначала выберите аппарат на плане или в спецификации.');
+            commit(pr=>M.replacePart(pr,selected,key),'Модель заменена. Маркировка сохранена.');
+          } catch(error) { status(error.message); } },
+          selection:()=>project().devices.find(device=>device.id===selected)||null,
+          closed:()=>{ render(); listParts(); },
+        });
+        if(root.isConnected) status('');
+      } catch(error) { if(root.isConnected) status(error.message); }
+      finally {
+        fullCatalogButton.disabled=false;
+        fullCatalogButton.textContent='Полный каталог Schneider';
+      }
+    }
+    fullCatalogButton.onclick=openFullSchneider;
+    action('catalog-schneider').onclick=()=>{q('catalog').close();openFullSchneider();};
     const USER_KEY='reika-user-parts';
     function registerUserParts(list){
       let added=0;
@@ -2730,7 +2745,9 @@ const RailEditor = (() => {
     listParts();render();fit();
     if (typeof StudioDesigner !== 'undefined') StudioDesigner.update(root, project());
     // Ссылка на режим: ?view=wiring|diagram|layout|boards|scheme открывает нужный вид сразу.
-    const wanted=new URLSearchParams(location.search).get('view');
+    const query=new URLSearchParams(location.search);
+    if(query.get('catalog')==='schneider' && !options.readonly) openFullSchneider();
+    const wanted=query.get('view');
     if(['layout','wiring','diagram','spec','boards','scheme'].includes(wanted))action(wanted).click();
     return {dirty,dispose(){
       clearTimeout(animationTimer);observer.disconnect();document.removeEventListener('keydown',keys);

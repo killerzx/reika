@@ -67,7 +67,7 @@ const pricing=`<section class="marketing"><p class="eyebrow">Тарифы</p><h1
 <p class="fine">Платные тарифы, выставление счетов и платежи пока не реализованы.</p></section>`;
 
 function catalogPage() {
-  page.innerHTML='<section class="marketing"><p class="eyebrow">Каталог</p><h1>Оборудование</h1><p>Артикулы с техническими источниками и условные шаблоны для эскизов.</p><label>Поиск<input id="catalog-search" placeholder="Например, ABB"></label><div class="cards" id="catalog-list"></div><div class="group" id="catalog-pages"></div></section>';
+  page.innerHTML='<section class="marketing"><p class="eyebrow">Каталог</p><h1>Оборудование</h1><p>Артикулы с техническими источниками и условные шаблоны для эскизов.</p><p><a class="button" href="/local/?catalog=schneider#local">Полный каталог Schneider Electric ↗</a></p><label>Поиск по основной библиотеке<input id="catalog-search" placeholder="Например, ABB"></label><div class="cards" id="catalog-list"></div><div class="group" id="catalog-pages"></div></section>';
   const list=page.querySelector('#catalog-list'), search=page.querySelector('#catalog-search');
   const items=[...Object.values(Studio.catalog.devices),...Object.values(Studio.catalog.enclosures)];
   let offset=0;

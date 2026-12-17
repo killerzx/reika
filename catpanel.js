@@ -64,15 +64,28 @@ const StudioCatPanel = (() => {
     loading = new Promise((resolve, reject) => {
       const script = document.createElement('script');
       script.src = DATA_URL + '?v=' + (window.REIKA_CATALOG_HASH || document.querySelector('meta[name="reika-build"]')?.content || '');
+      function done(error) {
+        clearTimeout(timer);
+        script.onload = script.onerror = null;
+        if (error) {
+          script.remove();
+          data = null;
+          reject(error);
+        } else resolve(data);
+      }
+      const timer = setTimeout(() => done(Error('Каталог Schneider Electric не ответил. Нажмите ещё раз, чтобы повторить.')), 12000);
       script.onload = () => {
-        data = window.REIKA_SE_CATALOG;
-        if (!data || !Array.isArray(data.items)) { reject(Error('Файл каталога пуст.')); return; }
-        prepare();
-        resolve(data);
+        try {
+          const loaded = window.REIKA_SE_CATALOG;
+          if (!loaded || !Array.isArray(loaded.items)) throw Error('Файл каталога пуст.');
+          data = loaded;
+          prepare();
+          done();
+        } catch (error) { done(error); }
       };
-      script.onerror = () => reject(Error('Не удалось загрузить каталог Schneider Electric.'));
+      script.onerror = () => done(Error('Не удалось загрузить каталог Schneider Electric. Нажмите ещё раз, чтобы повторить.'));
       document.head.append(script);
-    });
+    }).finally(() => { loading = null; });
     return loading;
   }
 
@@ -693,7 +706,8 @@ const StudioCatPanel = (() => {
       hooks = options;
       if (!ui) {
         await loadData();
-        build();
+        if (hooks !== options || options.canOpen?.() === false) return;
+        if (!ui) build();
         return;
       }
       ui.wrap.hidden = false;
