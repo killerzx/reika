@@ -1,9 +1,9 @@
 {
- "build": "20261216-2300",
- "commit": "b7ad86d",
- "branch": "release/schneider-rp000003",
+ "build": "20261217-1155",
+ "commit": "870b9a2",
+ "branch": "release/catalog-project-portability",
  "dirty": false,
- "date": "2026-12-16T19:59:10.932Z",
+ "date": "2026-12-17T08:55:38.632Z",
  "catalogVersion": "v2 · 2026-12-16 · 4493 артикулов",
  "catalogHash": "0ba79d7e5dfc",
  "manualVersion": 12,

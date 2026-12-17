@@ -2354,8 +2354,11 @@ const RailEditor = (() => {
       if(!file) return;
       if(file.size>1048576) return status('Файл проекта слишком большой.');
       try {
-        const raw=await file.text();
-        const next=typeof StudioStore!=='undefined'?StudioStore.unpack(raw):M.validate(JSON.parse(raw));
+        const raw=JSON.parse(await file.text());
+        const validate=()=>typeof StudioStore!=='undefined'?StudioStore.unpack(raw):M.validate(raw);
+        const input=(raw?.format==='reika-project'||raw?.project)?raw.project:raw;
+        const next=typeof StudioCatPanel!=='undefined'
+          ? await StudioCatPanel.validateProjectParts(input,validate) : validate();
         if(root.isConnected) {commit(()=>next,'Проект импортирован.');fit();}
       } catch(error) {status(error.message);}
     };

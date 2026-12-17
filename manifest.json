@@ -1,10 +1,10 @@
 {
  "version": {
-  "build": "20261216-2300",
-  "commit": "b7ad86d",
-  "branch": "release/schneider-rp000003",
+  "build": "20261217-1155",
+  "commit": "870b9a2",
+  "branch": "release/catalog-project-portability",
   "dirty": false,
-  "date": "2026-12-16T19:59:10.932Z",
+  "date": "2026-12-17T08:55:38.632Z",
   "catalogVersion": "v2 · 2026-12-16 · 4493 артикулов",
   "catalogHash": "0ba79d7e5dfc",
   "manualVersion": 12,
@@ -30,12 +30,12 @@
   {
    "path": "catalog/index.html",
    "bytes": 3468,
-   "sha256": "20ffc4003321"
+   "sha256": "dff5501bdefd"
   },
   {
    "path": "catpanel.js",
-   "bytes": 36426,
-   "sha256": "d9da4c25df0e"
+   "bytes": 37924,
+   "sha256": "808889208fdf"
   },
   {
    "path": "connections.js",
@@ -55,32 +55,32 @@
   {
    "path": "demo/apartment/index.html",
    "bytes": 3468,
-   "sha256": "20ffc4003321"
+   "sha256": "dff5501bdefd"
   },
   {
    "path": "demo/house/index.html",
    "bytes": 3468,
-   "sha256": "20ffc4003321"
+   "sha256": "dff5501bdefd"
   },
   {
    "path": "demo/index.html",
    "bytes": 3468,
-   "sha256": "20ffc4003321"
+   "sha256": "dff5501bdefd"
   },
   {
    "path": "demo/multi/index.html",
    "bytes": 3468,
-   "sha256": "20ffc4003321"
+   "sha256": "dff5501bdefd"
   },
   {
    "path": "demo/office/index.html",
    "bytes": 3468,
-   "sha256": "20ffc4003321"
+   "sha256": "dff5501bdefd"
   },
   {
    "path": "demo/workshop/index.html",
    "bytes": 3468,
-   "sha256": "20ffc4003321"
+   "sha256": "dff5501bdefd"
   },
   {
    "path": "designer.css",
@@ -95,7 +95,7 @@
   {
    "path": "docs/index.html",
    "bytes": 3468,
-   "sha256": "20ffc4003321"
+   "sha256": "dff5501bdefd"
   },
   {
    "path": "ductroute.js",
@@ -104,8 +104,8 @@
   },
   {
    "path": "editor.js",
-   "bytes": 189831,
-   "sha256": "bebbc34568ee"
+   "bytes": 190061,
+   "sha256": "e9fbfc0cf889"
   },
   {
    "path": "engineering.js",
@@ -145,7 +145,7 @@
   {
    "path": "index.html",
    "bytes": 3453,
-   "sha256": "1515b1559b9a"
+   "sha256": "7dd57e9aece4"
   },
   {
    "path": "inlet.js",
@@ -165,7 +165,7 @@
   {
    "path": "local/index.html",
    "bytes": 3468,
-   "sha256": "20ffc4003321"
+   "sha256": "dff5501bdefd"
   },
   {
    "path": "manual/data.js",
@@ -175,7 +175,7 @@
   {
    "path": "manual/index.html",
    "bytes": 1746,
-   "sha256": "7b149f6b48ca"
+   "sha256": "dfa2cd846682"
   },
   {
    "path": "manual/manual.css",
@@ -285,7 +285,7 @@
   {
    "path": "pricing/index.html",
    "bytes": 3468,
-   "sha256": "20ffc4003321"
+   "sha256": "dff5501bdefd"
   },
   {
    "path": "projectdocs.js",

@@ -196,6 +196,44 @@ const StudioCatPanel = (() => {
     return key;
   }
 
+  // Проекты хранят ключи каталога, а не копии карточек. В другом браузере
+  // восстановить только известные ключи из штатного каталога до проверки JSON.
+  async function validateProjectParts(project, validate) {
+    if (!project || ![1, 2].includes(project.version)) return validate();
+    const devices = Studio.catalog.devices;
+    const boards = [project, ...(Array.isArray(project.boards) ? project.boards.slice(0, 64) : [])];
+    const missing = new Set();
+    for (const board of boards) {
+      if (!Array.isArray(board?.devices)) continue;
+      for (const device of board.devices) {
+        const key = device?.part;
+        if (typeof key === 'string' && /^se-[a-z0-9-]+$/.test(key) &&
+            !Object.hasOwn(devices, key)) missing.add(key);
+      }
+    }
+    if (!missing.size) return validate();
+    await loadData();
+    const staged = [];
+    let result;
+    try {
+      for (const key of missing) {
+        const item = byKey.get(key);
+        if (!item || Object.hasOwn(devices, key)) continue;
+        devices[key] = specOf(item);
+        staged.push([key, item[0]]);
+      }
+      result = validate();
+    } catch (error) {
+      for (const [key] of staged) delete devices[key];
+      throw error;
+    }
+    for (const [key, sku] of staged) {
+      bySku.set(sku, key);
+      saveUsed(key, devices[key]);
+    }
+    return result;
+  }
+
   function deviceName(key) {
     const spec = Studio.catalog.devices[key];
     if (!spec) return '';
@@ -671,7 +709,7 @@ const StudioCatPanel = (() => {
     },
     isOpen() { return !!ui && !ui.wrap.hidden; },
     // Для тестов и отладки: те же данные, что видит интерфейс.
-    hydrate,
+    hydrate, validateProjectParts,
     data: () => data,
     filter: (patch = {}) => { Object.assign(state, patch); return filtered(); },
     spec: item => specOf(item),
